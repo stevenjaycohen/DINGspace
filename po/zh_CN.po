@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: desktop-icons master\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-13 17:00+0200\n"
+"POT-Creation-Date: 2026-11-08 22:09+0100\n"
 "PO-Revision-Date: 2025-09-17 14:29+0800\n"
 "Last-Translator: Luke Na <narukeu@outlook.com>\n"
 "Language-Team: \n"
@@ -485,8 +485,13 @@ msgstr "无法应用独立 GPU 环境"
 msgid "Could not find discrete GPU data"
 msgstr "找不到独立 GPU 数据"
 
-#: app/fileItem.js:910 app/fileItem.js:944
+#: app/fileItem.js:910
 msgid "Failed to set metadata::trusted flag"
+msgstr "设置 metadata::trusted 标志失败"
+
+#: app/fileItem.js:944
+#, fuzzy
+msgid "Failed to set metadata::sandbox flag"
 msgstr "设置 metadata::trusted 标志失败"
 
 #: app/fileItemMenu.js:232
@@ -788,6 +793,14 @@ msgstr "仅限本地文件"
 #: app/prefswindow.js:144
 msgid "Always"
 msgstr "始终"
+
+#. * TRANSLATORS: when using a screen reader, this is the role used when a file group is
+#. * highlighted (when 'keep sorted by group' is enabled). Example: if a group named
+#. * "jpeg" is highlighted, it will say "jpeg group". It is mandatory to say the file name first, then the "group" role.
+#: app/stackItem.js:103
+#, fuzzy
+msgid "{VisibleName} Group"
+msgstr "${VisibleName} 驱动器"
 
 #: app/thumbnails.js:34
 msgid "GnomeDesktop-4.0 GIR file not found"
