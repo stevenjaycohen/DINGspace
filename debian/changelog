@@ -1,3 +1,9 @@
+gnome-shell-extension-ding (51.3.0-Debian1) sid; urgency=low
+
+  * Don't show one-pixel-border when dropping an icon
+
+ -- Sergio Costas Rodriguez <raster@rastersoft.com>  Sun, 08 Nov 2026 23:55:00 +0200
+
 gnome-shell-extension-ding (51.2.0-Debian1) sid; urgency=low
 
   * Fixed process respawn during logout

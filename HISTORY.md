@@ -1,5 +1,8 @@
 # History of versions #
 
+* Version 51.3.0 (2026-11-08)
+  * Don't show one-pixel-border when dropping an icon
+
 * Version 51.2.0 (2026-10-30)
   * Fixed process respawn during logout
 
