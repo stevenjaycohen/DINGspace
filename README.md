@@ -104,9 +104,8 @@ The two workspace-management switches take effect immediately without restarting
 desktop application:
 
 * **Move maximized and fullscreen windows to workspaces** separates these applications into
-  workspaces and regroups them when restored. This incorporates the behavior of the installed
-  “Maximize Window Into New Workspace” version 5, including monitor handling, its startup
-  grace period, and deferral while Overview is open. Normal windows are not separated just
+  workspaces and regroups them when restored. It respects monitor configuration, allows a
+  startup grace period, and defers changes while Overview is open. Normal windows are not separated just
   because they open. The Desktop surface cannot trigger separation, but counts as an occupied
   workspace when deciding where applications should go.
 * **Show Overview on empty workspaces** opens Activities Overview when entering an empty
@@ -117,19 +116,6 @@ The settings keys are `maximize-windows-to-workspace` and `overview-on-empty-wor
 under `org.gnome.shell.extensions.dingspace`. Turning a behavior off disconnects its handlers
 and cancels pending callbacks; it does not undo window placements already made. Turning it
 back on starts fresh tracking. Changing either preference leaves icon placement unchanged.
-
-The standalone extensions are no longer required. Disable them to use DINGspace's switches:
-
-```bash
-gnome-extensions disable MaximizeWindowIntoNewWorkspace@kyleross.com
-gnome-extensions disable overview-on-empty-workspace@fthx
-```
-
-DINGspace never changes those extensions' enabled state itself. If a standalone counterpart
-is active or activating, the corresponding integrated behavior waits; it takes over once the
-standalone extension is disabled. This prevents two handlers from moving the same windows.
-While a standalone extension is active, its behavior remains controlled by that extension,
-even if the corresponding DINGspace preference is off.
 
 The attention switch is **Use system bell for “Window is ready” alerts**, also **on by default**.
 Its description is “Play the system bell instead of showing a banner. Keep the notification
@@ -150,16 +136,12 @@ and critical alerts are unchanged. Turning the switch off restores normal future
 it does not replay or delete earlier list entries. If a sound request throws an error, the
 normal banner is kept as a fallback.
 
-Unlike the separate notification remover, this implementation does not disconnect Shell's
-attention handlers, block signal IDs, override methods, or change focus. It observes
+The attention feature does not disconnect Shell's attention handlers, block signal IDs,
+override methods, or change focus. It observes
 `source-added` and `notification-added`. There is one narrowly isolated GNOME 51 adapter in
 `windowAttentionBell.js`: recognising Shell's non-exported `WindowAttentionSource` and its
 `_window` reference. If that contract is unavailable, the normal banner is left intact and a
 diagnostic is logged. Future GNOME versions need review of this adapter.
-
-Disable **Window Is Ready - Notification Remover** to use this feature. As with the workspace
-components, DINGspace waits while the standalone remover is active, and does not change its
-enabled state itself. Live validation of the integrated behaviors is still required.
 
 ## Internal architecture
 
@@ -326,7 +308,7 @@ Before using this as the everyday desktop, check in GNOME 51 Wayland:
 | Workspace 2 and later | No desktop surfaces, focus, or sticky secondary desktop windows |
 | Return to workspace 1 | All monitor grids return with icon positions intact |
 | Alt-Tab to Desktop | Native activation returns to workspace 1 |
-| Close the last application elsewhere | Normal dynamic pruning and the empty-workspace extension's behavior |
+| Close the last application elsewhere | Normal dynamic pruning; Overview opens if the empty-workspace preference is on |
 | Switch or swipe between application workspaces | No desktop leakage during or after transitions |
 | Activities Overview | Desktop workspace remains accessible through ordinary GNOME behavior |
 | Dynamic and fixed workspace modes | Workspace 1 persists; global settings remain unchanged |
@@ -335,8 +317,7 @@ Before using this as the everyday desktop, check in GNOME 51 Wayland:
 | Restart session | Desktop workspace and native Desktop app entry return |
 | Drag-and-drop, menus, thumbnails, file operations, drives | Existing DING features still work |
 | Each workspace preference off/on | Only that behavior stops/restarts; pending callbacks are cancelled on off |
-| Maximized/fullscreen application restored | Separation and regrouping match the previous standalone extension |
-| Standalone counterparts enabled | Matching integrated behavior waits instead of running twice |
+| Maximized/fullscreen application restored | The restored window regroups with ordinary application windows |
 | Window requests attention with system-bell preference on | One bell per attention episode, no pop-up, unread list entry retained |
 | System-bell preference off | Normal future “Window is ready” banners |
 | Other notifications or critical alerts | Unchanged notification behavior |
@@ -354,19 +335,6 @@ copyright notices are retained. The `ding` translation domain is intentionally r
 the existing catalogs. Workspace handling is concentrated in `emulateX11WindowType.js`, with
 a small D-Bus visibility addition in the existing extension and GTK application. Future
 upstream updates need particular review in those files and the identity/packaging files.
-
-`maximizeWorkspace.js` is adapted from kyledross's
-[Maximize Window Into New Workspace](https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace),
-using the installed version 5 source and retaining its GPL-2.0-or-later notice. Its own
-metadata credits the earlier extension by balintbarna. The integrated component keeps
-per-instance tracking and cleans up its timers and window references when disabled.
-Updates to that standalone extension are not automatically applied to DINGspace; future
-fixes must be reviewed and ported manually.
-
-The empty-workspace component independently implements the behavior of fthx's
-[Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace), as
-observed in installed version 2; it does not copy that extension's code. The integration
-controller and this independent implementation use DINGspace's GPL-3.0-only license.
 
 ## .desktop files limitations
 
