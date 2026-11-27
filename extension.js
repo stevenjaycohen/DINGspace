@@ -30,6 +30,7 @@ import * as EmulateX11 from './emulateX11WindowType.js';
 import * as VisibleArea from './visibleArea.js';
 import {WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
+import {DesktopEntryRegistration} from './desktopEntryRegistration.js';
 
 export default class DINGspace extends Extension {
     constructor(metadata) {
@@ -39,6 +40,8 @@ export default class DINGspace extends Extension {
         this.data.isEnabled = false;
         this.data.launchDesktopId = 0;
         this.data.currentProcess = null;
+        this.data.desktopEntryRegistration = null;
+        this.data.launchGeneration = 0;
 
         /* The constructor of the EmulateX11 class only initializes some
         * internal properties, but nothing else. In fact, it has its own
@@ -51,6 +54,7 @@ export default class DINGspace extends Extension {
     }
 
     enable() {
+        this.data.launchGeneration++;
         if (!this.data.x11Manager)
             this.data.x11Manager = new EmulateX11.EmulateX11WindowType();
 
@@ -79,7 +83,9 @@ export default class DINGspace extends Extension {
         }
         this.DesktopIconsUsableArea = null;
         this.data.isEnabled = false;
+        this.data.launchGeneration++;
         this.killCurrentProcess();
+        this.data.desktopEntryRegistration?.disable();
         this.data.x11Manager.disable();
         this.data.visibleArea.disable();
 
@@ -140,6 +146,12 @@ export default class DINGspace extends Extension {
             Main.layoutManager.disconnect(this.data.startupPreparedId);
             this.data.startupPreparedId = null;
         }
+
+        // The EGO ZIP only installs into the extension directory. Register the
+        // application's .desktop identity before launching the GTK process.
+        if (!this.data.desktopEntryRegistration)
+            this.data.desktopEntryRegistration = new DesktopEntryRegistration(this.path);
+        this.data.desktopEntryRegistration.enable();
 
         this.data.x11Manager.enable();
         this.data.overviewStyle = new OverviewStyle(active => {
@@ -334,6 +346,14 @@ export default class DINGspace extends Extension {
      * debug it.
      */
     launchDesktop() {
+        const generation = this.data.launchGeneration;
+        this.data.desktopEntryRegistration.ready().then(() => {
+            if (this.data.isEnabled && generation === this.data.launchGeneration)
+                this._launchDesktopProcess();
+        });
+    }
+
+    _launchDesktopProcess() {
         console.log('DINGspace: launching desktop process');
         this.data.x11Manager.holdDesktopWorkspace();
         const argv = [];

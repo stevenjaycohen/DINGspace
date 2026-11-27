@@ -24,6 +24,7 @@ install_data('com.stevenjaycohen.dingspace.desktop',
 
 install_data([
     'emulateX11WindowType.js',
+    'desktopEntryRegistration.js',
     'maximizeWorkspace.js',
     'workspaceBehaviors.js',
     'windowAttentionBell.js',

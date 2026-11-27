@@ -276,24 +276,23 @@ To create a ZIP file with the extension, just run:
 ```
 
 This creates `dingspace@stevenjaycohen.com.zip`. The exporter refuses to replace existing
-build/staging directories or an existing ZIP. The ZIP includes `COPYING`, `README.md`, and a companion application
-descriptor, `com.stevenjaycohen.dingspace.desktop`, for the **Desktop** application identity.
-Meson installs that descriptor automatically. When installing only the ZIP, install its
-descriptor separately before enabling DINGspace:
+build/staging directories or an existing ZIP. The ZIP includes `COPYING`, `README.md`,
+and `com.stevenjaycohen.dingspace.desktop` for the **Desktop** application identity.
 
-```bash
-install -Dm644 "$HOME/.local/share/gnome-shell/extensions/dingspace@stevenjaycohen.com/com.stevenjaycohen.dingspace.desktop" \
-    "$HOME/.local/share/applications/com.stevenjaycohen.dingspace.desktop"
-```
-
-Without the descriptor, Shell may show the application ID instead of Desktop in Alt-Tab.
+Meson installs the application descriptor automatically. When DINGspace is installed through
+extensions.gnome.org, it registers the bundled descriptor in the user's XDG applications
+directory (normally `~/.local/share/applications/`) before launching its desktop process.
+No separate installation command or administrator privileges are needed. DINGspace does
+not overwrite an existing descriptor, and removes only a descriptor it installed during
+that enable cycle, provided its contents remain unchanged. If registration fails, the
+desktop still starts, but GNOME may show its application ID rather than **Desktop** in Alt-Tab.
 
 ## Validation
 
 Run the dependency-free model tests with Node's VM module support:
 
 ```bash
-node --experimental-vm-modules tests/workspaces.test.cjs
+node --experimental-vm-modules --test tests/*.test.cjs
 ```
 
 The tests execute the real window manager and grid visibility code with Mutter/Shell/GTK
