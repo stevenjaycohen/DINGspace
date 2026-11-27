@@ -283,8 +283,11 @@ Meson installs the application descriptor automatically. When DINGspace is insta
 extensions.gnome.org, it registers the bundled descriptor in the user's XDG applications
 directory (normally `~/.local/share/applications/`) before launching its desktop process.
 No separate installation command or administrator privileges are needed. DINGspace does
-not overwrite an existing descriptor, and removes only a descriptor it installed during
-that enable cycle, provided its contents remain unchanged. If registration fails, the
+not overwrite an existing descriptor. The descriptor remains after disabling or uninstalling
+DINGspace so cleanup cannot race an edit or package installation. It has `NoDisplay=true`,
+so it does not appear in the application grid. After uninstalling, you can optionally remove
+`~/.local/share/applications/com.stevenjaycohen.dingspace.desktop` (or the corresponding
+`applications/` path under your custom `XDG_DATA_HOME`). If registration fails, the
 desktop still starts, but GNOME may show its application ID rather than **Desktop** in Alt-Tab.
 
 ## Validation

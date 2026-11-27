@@ -361,6 +361,7 @@ test('extension enable reaches startup handling without the removed Meta global 
         './visibleArea.js': {VisibleArea: class {}},
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
+        './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
     });
     const extension = new Extension({});
     let starts = 0;
@@ -796,6 +797,7 @@ async function startupFixture(on) {
         './visibleArea.js': {VisibleArea: class {}},
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
+        './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
     });
     const extension = new Extension({});
     extension.data.startupViewPending = true;
@@ -804,6 +806,45 @@ async function startupFixture(on) {
     }};
     return {...f, extension, activations: () => activations};
 }
+
+test('desktop launch waits for application registration to finish', async () => {
+    const {extension} = await startupFixture(true);
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    extension.data.desktopEntryRegistration = {ready: () => pending};
+    extension.data.isEnabled = true;
+    let launches = 0;
+    extension._launchDesktopProcess = () => launches++;
+    extension.launchDesktop();
+    await Promise.resolve();
+    assert.equal(launches, 0);
+    finish();
+    await pending;
+    assert.equal(launches, 1);
+});
+
+test('disable while registration is pending prevents a late desktop launch', async () => {
+    const {extension} = await startupFixture(true);
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    let disabled = 0;
+    extension.data.desktopEntryRegistration = {
+        ready: () => pending,
+        disable() { disabled++; return pending; },
+    };
+    extension.data.isEnabled = true;
+    extension.data.x11Manager = {disable() {}};
+    extension.data.visibleArea = {disable() {}};
+    extension.killCurrentProcess = () => {};
+    let launches = 0;
+    extension._launchDesktopProcess = () => launches++;
+    extension.launchDesktop();
+    extension.disable();
+    assert.equal(disabled, 1);
+    finish();
+    await pending;
+    assert.equal(launches, 0);
+});
 
 test('Start on Desktop activates workspace 1 and leaves Overview once after Desktop maps', async () => {
     const f = await startupFixture(true);

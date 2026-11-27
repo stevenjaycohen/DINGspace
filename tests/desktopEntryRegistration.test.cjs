@@ -56,17 +56,11 @@ function fixture(existing = undefined) {
             });
         }
         make_directory_finish(result) { return this._finish(result); }
-        load_contents_async(_cancellable, callback) {
-            this._async(callback, () => {
-                if (!files.has(this.name))
-                    throw ioError('NOT_FOUND');
-                return [true, new Uint8Array(Buffer.from(files.get(this.name))), 'etag'];
-            });
-        }
-        load_contents_finish(result) { return this._finish(result); }
         copy_async(destination, flags, _priority, _cancellable, _progress, callback) {
             this._async(callback, () => {
                 assert.equal(flags, Gio.FileCopyFlags.NONE, 'never replace existing files');
+                if (!files.has(this.name))
+                    throw ioError('NOT_FOUND');
                 if (files.has(destination.name))
                     throw ioError('EXISTS');
                 if (!directories.has(destination.get_parent().name))
@@ -76,14 +70,6 @@ function fixture(existing = undefined) {
             });
         }
         copy_finish(result) { return this._finish(result); }
-        delete_async(_priority, _cancellable, callback) {
-            this._async(callback, () => {
-                if (!files.delete(this.name))
-                    throw ioError('NOT_FOUND');
-                return true;
-            });
-        }
-        delete_finish(result) { return this._finish(result); }
     }
     Gio.File = {new_for_path: name => new File(name)};
     const GLib = {
@@ -108,14 +94,15 @@ function fixture(existing = undefined) {
     return {ready, files, directories, warnings};
 }
 
-test('installs before use and removes only its own unchanged entry', async () => {
+test('installs before use and retains its entry after disable', async () => {
     const f = fixture();
     const registration = await f.ready;
     await registration.enable();
     assert.equal(f.files.get(TARGET), ORIGINAL);
     assert.ok(f.directories.has('/home/test/.local/share/applications'));
     await registration.disable();
-    assert.equal(f.files.has(TARGET), false);
+    assert.equal(f.files.get(TARGET), ORIGINAL);
+    assert.deepEqual(f.warnings, []);
 });
 
 test('never replaces or removes an existing desktop entry', async () => {
@@ -135,20 +122,33 @@ test('leaves an entry intact if the user changes it after registration', async (
     f.files.set(TARGET, 'Custom contents');
     await registration.disable();
     assert.equal(f.files.get(TARGET), 'Custom contents');
-    assert.ok(f.warnings.some(message => message.includes('modified')));
+    await registration.enable();
+    assert.equal(f.files.get(TARGET), 'Custom contents');
+    assert.deepEqual(f.warnings, []);
 });
 
-test('serializes disable and re-enable during pending async registration', async () => {
+test('disable during pending registration retains the descriptor across re-enable', async () => {
     const f = fixture();
     const registration = await f.ready;
     const enable = registration.enable();
     const disable = registration.disable();
     await Promise.all([enable, disable]);
-    assert.equal(f.files.has(TARGET), false);
+    assert.equal(f.files.get(TARGET), ORIGINAL);
     await registration.enable();
     assert.equal(f.files.get(TARGET), ORIGINAL);
     await registration.disable();
-    assert.equal(f.files.has(TARGET), false);
+    assert.equal(f.files.get(TARGET), ORIGINAL);
+    assert.deepEqual(f.warnings, []);
+});
+
+test('registers again if the retained entry was manually removed', async () => {
+    const f = fixture();
+    const registration = await f.ready;
+    await registration.enable();
+    await registration.disable();
+    f.files.delete(TARGET);
+    await registration.enable();
+    assert.equal(f.files.get(TARGET), ORIGINAL);
 });
 
 test('registration errors do not prevent startup', async () => {
