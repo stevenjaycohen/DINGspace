@@ -276,7 +276,7 @@ To create a ZIP file with the extension, just run:
 ```
 
 This creates `dingspace@stevenjaycohen.com.zip`. The exporter refuses to replace existing
-build/staging directories or an existing ZIP. The ZIP includes a companion application
+build/staging directories or an existing ZIP. The ZIP includes `COPYING`, `README.md`, and a companion application
 descriptor, `com.stevenjaycohen.dingspace.desktop`, for the **Desktop** application identity.
 Meson installs that descriptor automatically. When installing only the ZIP, install its
 descriptor separately before enabling DINGspace:
@@ -326,7 +326,7 @@ Before using this as the everyday desktop, check in GNOME 51 Wayland:
 | Leave Overview | The Desktop window returns to its normal transparent background |
 | Start on Desktop on/off | On opens workspace 1 outside Overview; off starts in Overview after the Desktop surface maps |
 
-These graphical scenarios have not yet been tested for this implementation.
+DINGspace has been tested on GNOME 51 / Wayland. The scenarios above remain a regression checklist for subsequent releases.
 
 ## Upstream maintenance
 
