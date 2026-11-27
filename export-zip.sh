@@ -37,7 +37,9 @@ mkdir schemas
 cp "${SCHEMADIR}"/*.xml schemas/
 glib-compile-schemas schemas/
 cp -r "${EXTENSIONS_DIR}"/* .
-zip -qr "${UUID}.zip" ./*.js ./*.json ./*.desktop ./locale ./schemas ./app
+# Keep upstream licensing and user documentation in the distributable archive.
+cp "${REPO_DIR}/COPYING" "${REPO_DIR}/README.md" .
+zip -qr "${UUID}.zip" ./*.js ./*.json ./*.desktop ./COPYING ./README.md ./locale ./schemas ./app
 mv -f "${UUID}.zip" "${REPO_DIR}/"
 cd "${REPO_DIR}" || exit
 
