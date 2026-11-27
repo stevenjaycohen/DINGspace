@@ -1,10 +1,18 @@
 # DINGspace
 
-## What  is it
+## Why DINGspace?
 
-DINGspace makes the spatial Desktop a place you switch to: **workspace 1**.
-It is based on [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/desktop-icons-ng)
-by Sergio Costas and retains its GTK4 desktop application and file-management features.
+We forked [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/desktop-icons-ng)
+by Sergio Costas to promote the Desktop to a complete GNOME workspace—hence **DINGspace**.
+Instead of appearing behind every workspace, your files, folders, and desktop icons have
+their own place: **workspace 1**. You visit the Desktop, work there, and switch away from it
+just as you would any other workspace.
+
+DINGspace preserves DING's spatial icon layout and file-management features. It changes
+where the Desktop lives and adds optional features that help applications and workspaces
+fit that model.
+
+## The Desktop as a workspace
 
 The primary desktop window appears as **Desktop** in GNOME's normal Alt-Tab application
 switcher. Selecting it returns to workspace 1. The window fills the desktop work area and
@@ -15,22 +23,25 @@ by GNOME; DINGspace does not override that option.
 Desktop icons and surfaces remain on workspace 1 when you switch away. The primary surface
 keeps that workspace occupied even with no ordinary applications. Other workspaces keep
 their dynamic or fixed configuration. DINGspace does not change global workspace settings.
-Applications can still open on the Desktop workspace. Two optional workspace behaviors,
-both on by default, manage maximized/fullscreen applications and show Overview on empty
-workspaces, as described below. Desktop is an ordinary window in Overview, using GNOME's
-own rendering and activation behavior.
-An additional default-on preference replaces “Window is ready” banners with the system bell.
+Applications can still open on the Desktop workspace and sit above its icons. With the
+optional window-management feature enabled, maximized and fullscreen applications get
+separate workspaces, while restored windows regroup. Ordinary windows can share a workspace,
+including the Desktop. Desktop is also a selectable window in Activities Overview, using
+GNOME's normal layout and activation behavior.
 
 In Activities Overview, the desktop window paints its configured wallpaper as an opaque
 background, so GNOME scales the background and icons together as one native window preview.
-It adds no outline or separate Shell decoration actor. GNOME's close button and focus behavior
+Rounded corners and a subtle shadow distinguish it from the workspace wallpaper, without
+an outline or separate Shell decoration actor. GNOME's close button and focus behavior
 remain unchanged. Static local wallpaper images support zoom, scaled, stretched, centered,
 and tiled placement. Missing images, XML slideshows, unsupported modes such as spanned, and
 the no-picture setting use the configured solid primary background color instead. The dark
 wallpaper is selected when libadwaita is in dark mode. Wallpaper and theme changes are observed.
 Leaving Overview restores the normal transparent desktop window; other previews are untouched.
 
-The existing DING features remain in the application:
+## DING's desktop features
+
+The fork retains DING's desktop functionality:
 
 * Drag'n'Drop, both inside the desktop, between desktop and applications, and nautilus windows
 * Allows to use "Open with..." option with several files
@@ -73,6 +84,15 @@ there is no automatic migration or modification of original DING's settings.
 
 ## Workspace and attention preferences
 
+All four switches default to **on** and can be changed independently in DINGspace's preferences.
+
+| Preference | What it does |
+| --- | --- |
+| **Start on Desktop** | Opens the Desktop workspace at login or extension enable. Turn it off to start in Activities Overview instead. |
+| **Move maximized and fullscreen windows to workspaces** | Separates maximized and fullscreen applications into workspaces and regroups them when restored. |
+| **Show Overview on empty workspaces** | Opens Activities Overview when you enter an empty workspace or its last window leaves. The Desktop workspace stays occupied by Desktop. |
+| **Use system bell for “Window is ready” alerts** | Replaces the attention banner with the system bell, keeping the notification in the list without switching workspaces or taking focus. |
+
 **Start on Desktop** defaults to **on**. After the primary Desktop surface first maps at login
 or extension enable, it activates workspace 1 and leaves Overview. With this switch off,
 DINGspace opens Overview instead. It does not move application windows. Changing the switch
@@ -80,8 +100,8 @@ does not interrupt the current view; it applies at the next login or extension e
 application restarts or later monitor-window recreation do not reset the view. The settings
 key is `start-on-desktop`.
 
-The existing DINGspace preferences window includes two independent switches, both **on by
-default**. Changes take effect immediately without restarting the desktop application:
+The two workspace-management switches take effect immediately without restarting the
+desktop application:
 
 * **Move maximized and fullscreen windows to workspaces** separates these applications into
   workspaces and regroups them when restored. This incorporates the behavior of the installed
@@ -111,7 +131,7 @@ standalone extension is disabled. This prevents two handlers from moving the sam
 While a standalone extension is active, its behavior remains controlled by that extension,
 even if the corresponding DINGspace preference is off.
 
-The third switch is **Use system bell for “Window is ready” alerts**, also **on by default**.
+The attention switch is **Use system bell for “Window is ready” alerts**, also **on by default**.
 Its description is “Play the system bell instead of showing a banner. Keep the notification
 in the notification list.” Its settings key is `window-attention-system-bell`.
 
