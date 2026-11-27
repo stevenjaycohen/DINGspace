@@ -278,6 +278,13 @@ To create a ZIP file with the extension, just run:
 This creates `dingspace@stevenjaycohen.com.zip`. The exporter refuses to replace existing
 build/staging directories or an existing ZIP. The ZIP includes `COPYING`, `README.md`,
 and `com.stevenjaycohen.dingspace.desktop` for the **Desktop** application identity.
+It includes the GSettings schema XML without the local build's `gschemas.compiled` cache.
+
+The `app/` JavaScript files are required by DINGspace's separate GTK4 desktop application.
+`extension.js` launches `app/ding.js` as a subprocess; that application loads its own modules.
+These files are therefore not all reachable through imports from Shell's `extension.js` or
+`prefs.js`. An import-reachability warning for them does not mean they can be removed or
+imported into the Shell process.
 
 Meson installs the application descriptor automatically. When DINGspace is installed through
 extensions.gnome.org, it registers the bundled descriptor in the user's XDG applications
@@ -354,3 +361,24 @@ If any of these items is false, .desktop files won't work.
 Sergio Costas  
 <https://gitlab.com/rastersoft/desktop-icons-ng>  
 <rastersoft@gmail.com>  
+
+## Acknowledgments and feature inspiration
+
+Beyond its foundation in DING, DINGspace's optional features draw on these extensions:
+
+* [Maximize Window Into New Workspace](https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace)
+  by kyledross inspired separating maximized and fullscreen applications into workspaces
+  and regrouping restored windows. DINGspace adapts its version 5 implementation in
+  `maximizeWorkspace.js`, retaining the GPL-2.0-or-later license notice.
+* [Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace)
+  by fthx inspired opening Activities Overview when a workspace becomes empty.
+  DINGspace implements this behavior independently.
+* **Window Is Ready – Notification Remover** by nunofarruca
+  (`windowIsReady_Remover@nunofarruca@gmail.com`) inspired the alternative to window-attention
+  banners. DINGspace's independent implementation requests the system bell while retaining
+  the notification in GNOME's notification list, without taking focus. It preserves the
+  normal banner when sound is disabled or a sound request fails.
+
+These features are built into DINGspace and have their own preference switches; installing
+the original extensions is not required. Their authors deserve credit for the ideas and,
+where adapted, the code that helped shape DINGspace.

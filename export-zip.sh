@@ -35,11 +35,11 @@ echo "# --------------------------"
 cd "${LOCAL_PREFIX}" || exit
 mkdir schemas
 cp "${SCHEMADIR}"/*.xml schemas/
-glib-compile-schemas schemas/
 cp -r "${EXTENSIONS_DIR}"/* .
 # Keep upstream licensing and user documentation in the distributable archive.
 cp "${REPO_DIR}/COPYING" "${REPO_DIR}/README.md" .
-zip -qr "${UUID}.zip" ./*.js ./*.json ./*.desktop ./COPYING ./README.md ./locale ./schemas ./app
+# Ship schema sources only; omit the compiled cache copied by the local installer.
+zip -qr "${UUID}.zip" ./*.js ./*.json ./*.desktop ./COPYING ./README.md ./locale ./schemas/*.xml ./app
 mv -f "${UUID}.zip" "${REPO_DIR}/"
 cd "${REPO_DIR}" || exit
 
