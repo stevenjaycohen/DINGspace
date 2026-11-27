@@ -131,7 +131,8 @@ the notification list, not a permanent history archive.
 
 The two attention signals for one window are coalesced into one bell until the window gains
 focus or both attention flags clear. The existing system audible-bell preference and the
-application's notification sound policy are honoured. Ordinary application notifications
+application's notification sound policy are honoured: when either disables sound, the
+normal banner is retained instead. Ordinary application notifications
 and critical alerts are unchanged. Turning the switch off restores normal future banners;
 it does not replay or delete earlier list entries. If a sound request throws an error, the
 normal banner is kept as a fallback.

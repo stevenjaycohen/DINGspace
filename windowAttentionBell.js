@@ -47,6 +47,11 @@ export class WindowAttentionBell {
         if (notification.source !== source || notification.urgency !== MessageTray.Urgency.NORMAL)
             return;
 
+        // Keep the normal banner when sound is disabled, including during an
+        // existing attention episode. A muted request must not consume a bell.
+        if (!source.policy.enableSound || !this._bellSettings.get_boolean('audible-bell'))
+            return;
+
         // Source emits notification-added before notification-request-banner.
         // LOW suppresses only this banner without acknowledging or deleting the
         // notification. Shell still owns its list entry and activation callback.
@@ -64,16 +69,13 @@ export class WindowAttentionBell {
             'focus', () => this._forgetWindow(window),
             'unmanaged', () => this._forgetWindow(window), this);
 
-        // Honour the app's sound policy and GNOME's existing audible-bell switch.
-        if (!source.policy.enableSound || !this._bellSettings.get_boolean('audible-bell'))
-            return;
-
         try {
             global.display.get_sound_player().play_from_theme(
                 'bell-window-system', 'Window is ready', this._cancellable);
         } catch (error) {
             // If sound playback cannot be requested, retain the normal banner.
             notification.urgency = MessageTray.Urgency.NORMAL;
+            this._forgetWindow(window);
             if (!this._warned) {
                 console.warn(`DINGspace: unable to play attention bell: ${error.message}`);
                 this._warned = true;

@@ -664,16 +664,27 @@ test('ordinary notifications and critical attention alerts remain unchanged', as
     f.behavior.disable();
 });
 
-test('bell honours audible-bell and application sound settings', async () => {
+test('muted bell and application sound preserve banners without consuming an attention episode', async () => {
     const f = await bellFixture();
     f.behavior.enable();
     f.controls.audible = false;
-    const muted = f.notify(new f.Window('Files', false, false));
-    assert.equal(muted.source.banners, 0);
+    const window = new f.Window('Files', false, false);
+    const muted = f.notify(window);
+    assert.equal(muted.source.banners, 1);
+    assert.equal(muted.notification.urgency, 1);
+    assert.equal(muted.source.notifications[0], muted.notification);
+    assert.equal(muted.notification.acknowledged, false);
     f.controls.audible = true;
     const silentApp = f.notify(new f.Window('Chat', false, false), {sound: false});
+    assert.equal(silentApp.source.banners, 1);
+    assert.equal(silentApp.notification.urgency, 1);
     assert.equal(silentApp.notification.acknowledged, false);
     assert.equal(f.played.length, 0);
+    assert.equal(f.behavior._windows.size, 0);
+    assert.equal(f.notify(window).source.banners, 0);
+    assert.equal(f.played.length, 1, 'unmuting permits a bell for the same window');
+    f.controls.audible = false;
+    assert.equal(f.notify(window).source.banners, 1, 'muting an existing episode preserves banners');
     f.behavior.disable();
 });
 
@@ -694,10 +705,13 @@ test('sound request failure falls back to the original banner', async () => {
     const f = await bellFixture();
     f.player.play_from_theme = () => { throw new Error('Test sound failure'); };
     f.behavior.enable();
-    const {source, notification} = f.notify(new f.Window('Files', false, false));
+    const window = new f.Window('Files', false, false);
+    const {source, notification} = f.notify(window);
     assert.equal(source.banners, 1);
     assert.equal(notification.urgency, 1);
     assert.equal(source.notifications[0], notification);
+    assert.equal(f.behavior._windows.size, 0);
+    assert.equal(f.notify(window).source.banners, 1, 'a failed bell must not suppress later banners');
     f.behavior.disable();
 });
 
