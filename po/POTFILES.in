@@ -25,4 +25,4 @@ app/stackItem.js
 app/templatesScriptsManager.js
 app/thumbnails.js
 visibleArea.js
-schemas/org.gnome.shell.extensions.ding.gschema.xml
+schemas/org.gnome.shell.extensions.dingspace.gschema.xml

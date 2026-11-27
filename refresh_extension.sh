@@ -1,18 +1,10 @@
 #!/bin/sh
 
-DINGUBUNTU=0
-DING=0
-if [ -d ~/.local/share/gnome-shell/extensions/dingubuntu@rastersoft.com ]; then
-        DINGUBUNTU=1
-fi
-if [ -d ~/.local/share/gnome-shell/extensions/ding@rastersoft.com ]; then
-        DING=1
-fi
+set -e
 
-if [ ${DINGUBUNTU} = "1" ]; then
-        ./ubuntu_install.sh
+if [ ! -d "$HOME/.local/share/gnome-shell/extensions/dingspace@stevenjaycohen.com" ]; then
+        echo "DINGspace is not installed locally." >&2
+        exit 1
 fi
-if [ ${DING} = "1" ]; then
-        ./local_install.sh
-fi
+./local_install.sh
 ./kill.py

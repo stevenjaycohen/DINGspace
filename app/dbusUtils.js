@@ -1029,8 +1029,8 @@ export function init(mainApp) {
 
     extensionControl = Gio.DBusActionGroup.get(
         Gio.DBus.session,
-        'com.rastersoft.dingextension',
-        '/com/rastersoft/dingextension/control'
+        'com.stevenjaycohen.dingspace.extension',
+        '/com/stevenjaycohen/dingspace/extension/control'
     );
 
     return dbusManagerObject;

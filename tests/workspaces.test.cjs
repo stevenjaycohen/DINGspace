@@ -1,0 +1,1005 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Model tests execute the real modules with a small Mutter/Shell substitute.
+// They do not replace validation in a GNOME 51 Wayland session.
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {resolve} = require('node:path');
+const {test} = require('node:test');
+const vm = require('node:vm');
+
+class Signals {
+    constructor() { this.signals = new Map(); this.nextId = 1; }
+    connect(name, fn) {
+        const id = this.nextId++;
+        this.signals.set(id, {name, fn});
+        return id;
+    }
+    disconnect(id) { assert.ok(this.signals.delete(id)); }
+    connectObject(...args) {
+        const owner = args.pop();
+        for (let i = 0; i < args.length; i += 2) {
+            const id = this.connect(args[i], args[i + 1]);
+            this.signals.get(id).owner = owner;
+        }
+    }
+    disconnectObject(owner) {
+        for (const [id, signal] of this.signals)
+            if (signal.owner === owner) this.signals.delete(id);
+    }
+    emit(name, ...args) {
+        for (const signal of [...this.signals.values()])
+            if (signal.name === name) signal.fn(this, ...args);
+    }
+}
+
+async function fixture(activeIndex = 1) {
+    const workspaces = [{id: 0}, {id: 1}, {id: 2}];
+    const manager = Object.assign(new Signals(), {
+        active: workspaces[activeIndex],
+        get_workspace_by_index: index => workspaces[index],
+        get_active_workspace() { return this.active; },
+    });
+    const display = new Signals();
+    const windowManager = new Signals();
+    const actors = [];
+    const timers = new Map();
+    let timerId = 0;
+    const held = [];
+    const Meta = {WindowType: {NORMAL: 0, DESKTOP: 1}, MaximizeFlags: {BOTH: 3},
+        SizeChange: {MAXIMIZE: 1, UNMAXIMIZE: 2, FULLSCREEN: 3, UNFULLSCREEN: 4}};
+    const GLib = {
+        PRIORITY_LOW: 0, PRIORITY_DEFAULT: 0, PRIORITY_DEFAULT_IDLE: 200, SOURCE_REMOVE: false,
+        timeout_add(_priority, _delay, fn) { timers.set(++timerId, fn); return timerId; },
+        source_remove(id) { timers.delete(id); },
+    };
+    GLib.idle_add = (priority, fn) => GLib.timeout_add(priority, 0, fn);
+    const overview = Object.assign(new Signals(), {
+        visible: false, shown: 0,
+        show() { this.visible = true; this.shown++; },
+    });
+    const extensionManager = Object.assign(new Signals(), {
+        extensions: new Map(),
+        lookup(uuid) { return this.extensions.get(uuid); },
+    });
+    const Main = {
+        overview, extensionManager,
+        layoutManager: {primaryIndex: 0},
+        wm: {keepWorkspaceAlive: (workspace, duration) => held.push({workspace, duration})},
+    };
+    const context = vm.createContext({
+        console, global: {workspace_manager: manager, display, window_manager: windowManager,
+            get_window_actors: () => [...actors], get_current_time: () => 123},
+        setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
+        clearTimeout: id => GLib.source_remove(id),
+        imports: {gettext: {domain: () => ({gettext: text => text})}},
+    });
+    async function load(path, mocks) {
+        const module = new vm.SourceTextModule(readFileSync(resolve(__dirname, '..', path), 'utf8'), {context});
+        await module.link(specifier => {
+            const exports = mocks[specifier] || (specifier === './overviewBackground.js'
+                ? {OverviewBackground: class {}} : {default: {}});
+            return new vm.SyntheticModule(Object.keys(exports), function () {
+                for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
+            }, {context});
+        });
+        await module.evaluate();
+        return module.namespace;
+    }
+    const {EmulateX11WindowType} = await load('emulateX11WindowType.js', {
+        'gi://GLib': {default: GLib}, 'gi://Meta': {default: Meta},
+        'resource:///org/gnome/shell/ui/main.js': Main,
+    });
+    const emulator = new EmulateX11WindowType();
+    emulator.setMonitorData([
+        {x: 0, y: 0, windowMarginLeft: 0, windowMarginTop: 30},
+        {x: 1920, y: 0, windowMarginLeft: 0, windowMarginTop: 0},
+    ]);
+    emulator.setWaylandClient({query_window_belongs_to: window => window.owned});
+    emulator.enable();
+    let nextWindowId = 0;
+    Object.assign(manager, {
+        get_n_workspaces: () => workspaces.length,
+        get_active_workspace_index: () => workspaces.indexOf(manager.active),
+        reorders: 0,
+        reorder_workspace(workspace, index) {
+            this.reorders++;
+            workspaces.splice(workspaces.indexOf(workspace), 1);
+            workspaces.splice(index, 0, workspace);
+            this.emit('workspaces-reordered');
+        },
+    });
+    display.get_workspace_manager = () => manager;
+    display.get_primary_monitor = () => 0;
+    for (const workspace of workspaces) {
+        workspace.index = () => workspaces.indexOf(workspace);
+        workspace.list_windows = () => actors.map(actor => actor.get_meta_window())
+            .filter(window => window.is_on_all_workspaces() || window.workspace === workspace);
+        Object.defineProperty(workspace, 'n_windows', {get: () => workspace.list_windows().length});
+    }
+    class Window extends Signals {
+        constructor(title = 'Desktop', secondary = false, owned = true) {
+            super();
+            Object.assign(this, {id: ++nextWindowId, title, secondary, owned, type: 0, workspace: manager.active,
+                requestedSticky: false, skip_taskbar: false, inhibits: 0, lowered: 0,
+                minimized: false, fullscreen: false, above: false, maximized: 0});
+            actors.push({get_meta_window: () => this});
+        }
+        get_title() { return this.title; }
+        get_id() { return this.id; }
+        get window_type() { return this.type; }
+        get maximized_horizontally() { return Boolean(this.maximized & 1); }
+        get maximized_vertically() { return Boolean(this.maximized & 2); }
+        get_monitor() { return this.secondary ? 1 : 0; }
+        get_display() { return display; }
+        get_transient_for() { return this.transient || null; }
+        has_focus() { return Boolean(this.focused); }
+        is_skip_taskbar() { return this.skip_taskbar; }
+        is_always_on_all_workspaces() { return this.type === 1; }
+        showing_on_its_workspace() { return !this.minimized && !this.inhibits; }
+        get_work_area_for_monitor() { return {equal: () => true}; }
+        change_workspace_by_index(index) { this.change_workspace(workspaces[index]); }
+        get_window_type() { return this.type; }
+        set_type(type) { this.type = type; }
+        is_on_all_workspaces() { return this.type === 1 || this.requestedSticky || this.secondary; }
+        get_workspace() { return this.is_on_all_workspaces() ? manager.active : this.workspace; }
+        change_workspace(workspace) {
+            if (!this.is_on_all_workspaces()) this.workspace = workspace;
+            this.emit('workspace-changed');
+        }
+        stick() { this.requestedSticky = true; this.emit('notify::on-all-workspaces'); }
+        unstick() {
+            if (this.requestedSticky) {
+                this.requestedSticky = false;
+                this.emit('notify::on-all-workspaces');
+            }
+        }
+        inhibit_mapped() { this.inhibits++; }
+        uninhibit_mapped() { assert.ok(this.inhibits > 0); this.inhibits--; }
+        hide_from_window_list() { this.skip_taskbar = true; }
+        show_in_window_list() { this.skip_taskbar = false; }
+        lower() {
+            this.lowered++;
+            const i = actors.findIndex(actor => actor.get_meta_window() === this);
+            actors.unshift(...actors.splice(i, 1));
+        }
+        is_above() { return this.above; }
+        make_above() { this.above = true; this.emit('notify::above'); }
+        unmake_above() { this.above = false; this.emit('notify::above'); }
+        unminimize() { this.minimized = false; this.emit('notify::minimized'); }
+        is_fullscreen() { return this.fullscreen; }
+        unmake_fullscreen() { this.fullscreen = false; this.emit('notify::fullscreen'); }
+        get_maximize_flags() { return this.maximized; }
+        unmaximize() { this.maximized = 0; this.emit('notify::maximized-horizontally'); }
+        move_frame(_user, x, y) { this.position = [x, y]; }
+    }
+    return {emulator, workspaces, manager, display, actors, timers, held, Window, load,
+        windowManager, Meta, GLib, Main,
+        add(window) { display.emit('window-created', window); return window; },
+        switchTo(index) { manager.active = workspaces[index]; manager.emit('active-workspace-changed'); },
+        flush() {
+            const pending = [...timers.values()];
+            timers.clear();
+            pending.forEach(fn => fn());
+        },
+    };
+}
+
+test('primary surface stays on workspace 1 and remains available to native Alt-Tab', async () => {
+    const f = await fixture();
+    const desktop = f.add(new f.Window());
+    assert.equal(desktop.get_window_type(), 0);
+    assert.equal(desktop.workspace, f.workspaces[0]);
+    assert.equal(desktop.skip_taskbar, false);
+    assert.equal(desktop.is_on_all_workspaces(), false);
+    for (const i of [2, 0, 1, 0]) {
+        f.switchTo(i);
+        assert.equal(desktop.workspace, f.workspaces[0]);
+        assert.equal(desktop.inhibits, 0);
+    }
+    f.flush();
+    assert.deepEqual(desktop.position, [0, 30]);
+});
+
+test('secondary surfaces are inhibited immediately until GTK unmaps them', async () => {
+    const f = await fixture(0);
+    const secondary = f.add(new f.Window('Desktop Icons 2', true));
+    assert.equal(secondary.skip_taskbar, true);
+    for (const i of [1, 2, 1]) {
+        f.switchTo(i);
+        assert.equal(secondary.inhibits, 1, 'inhibition must not accumulate');
+    }
+    f.switchTo(0);
+    assert.equal(secondary.inhibits, 0);
+    f.switchTo(1);
+    secondary.emit('unmanaged');
+    assert.equal(secondary.customJS_ding, null);
+    assert.equal(f.emulator._windowList.length, 0);
+    assert.equal(secondary.signals.size, 0);
+});
+
+test('desktop is repaired after workspace moves, stick, minimize, maximize, and fullscreen', async () => {
+    const f = await fixture();
+    const desktop = f.add(new f.Window());
+    desktop.change_workspace(f.workspaces[2]);
+    assert.equal(desktop.workspace, f.workspaces[0]);
+    desktop.stick();
+    assert.equal(desktop.is_on_all_workspaces(), false);
+    assert.equal(desktop.inhibits, 0);
+    desktop.make_above();
+    assert.equal(desktop.above, false);
+    for (const [property, signal] of [['minimized', 'minimized'], ['fullscreen', 'fullscreen'],
+        ['maximized', 'maximized-horizontally']]) {
+        desktop[property] = true;
+        desktop.emit(`notify::${signal}`);
+        assert.equal(Boolean(desktop[property]), false);
+    }
+});
+
+test('stack repair lowers only desktop surfaces and converges with multiple monitors', async () => {
+    const f = await fixture(0);
+    const primary = f.add(new f.Window());
+    const secondary = f.add(new f.Window('Desktop Icons 2', true));
+    const app = new f.Window('Editor', false, false);
+    f.actors.unshift(f.actors.pop());
+    f.display.emit('restacked');
+    assert.equal(f.actors.at(-1).get_meta_window(), app);
+    const lowers = primary.lowered + secondary.lowered;
+    f.display.emit('restacked');
+    assert.equal(primary.lowered + secondary.lowered, lowers);
+    assert.equal(app.lowered, 0);
+});
+
+test('workspace reorder follows index 0 without moving application windows', async () => {
+    const f = await fixture(0);
+    const desktop = f.add(new f.Window());
+    const app = new f.Window('Editor', false, false);
+    const oldWorkspace = app.workspace;
+    f.workspaces.reverse();
+    f.manager.emit('workspaces-reordered');
+    assert.equal(desktop.workspace, f.workspaces[0]);
+    assert.equal(app.workspace, oldWorkspace);
+});
+
+test('ownership gate and auxiliary DING dialogs retain upstream behavior', async () => {
+    const f = await fixture(0);
+    const foreign = f.add(new f.Window('Desktop', false, false));
+    assert.equal(foreign.customJS_ding, undefined);
+    const dialog = f.add(new f.Window('Settings  '));
+    assert.equal(dialog.above, true);
+    assert.equal(dialog.requestedSticky, true);
+    assert.equal(dialog.customJS_ding._desktopConfigured, false);
+});
+
+test('disable removes handlers, positioning sources, and owned inhibition; re-enable works', async () => {
+    const f = await fixture();
+    const primary = f.add(new f.Window());
+    const secondary = f.add(new f.Window('Desktop Icons 2', true));
+    f.emulator.disable();
+    assert.equal(f.manager.signals.size, 0);
+    assert.equal(f.display.signals.size, 0);
+    assert.equal(f.timers.size, 0);
+    assert.equal(primary.signals.size, 0);
+    assert.equal(secondary.signals.size, 0);
+    assert.equal(secondary.inhibits, 0);
+    f.emulator.enable();
+    f.add(new f.Window());
+    assert.equal(f.emulator._windowList.length, 1);
+    assert.ok(f.held.every(({workspace}) => workspace === f.workspaces[0]));
+});
+
+test('GTK secondary visibility preserves grids; primary stays mapped for workspace retention', async () => {
+    const f = await fixture();
+    const {DesktopGrid} = await f.load('app/desktopGrid.js', {
+        'gi://GObject': {default: {registerClass() {}}},
+        'gi://Gtk?version=4.0': {default: {Widget: class {}}},
+        './signalManager.js': {SignalManager: class {}},
+    });
+    const grid = Object.create(DesktopGrid.prototype);
+    grid._asDesktop = true;
+    grid._desktopManager = {_primaryIndex: 0};
+    grid._desktopDescription = {monitorIndex: 1};
+    grid._window = {set_visible(visible) { this.visible = visible; }};
+    const originalWindow = grid._window;
+    for (const active of [false, true, false, true]) {
+        grid.setWorkspaceVisible(active);
+        assert.equal(grid._window.visible, active);
+        assert.equal(grid._window, originalWindow);
+    }
+    grid._desktopDescription.monitorIndex = 0;
+    grid.setWorkspaceVisible(false);
+    assert.equal(grid._window.visible, true);
+    grid._asDesktop = false;
+    grid._desktopDescription.monitorIndex = 1;
+    grid.setWorkspaceVisible(false);
+    assert.equal(grid._window.visible, true, 'standalone windows are unaffected');
+});
+
+test('changing the primary monitor rebuilds the Desktop window even with unchanged geometry', async () => {
+    const f = await fixture();
+    const {DesktopManager} = await f.load('app/desktopManager.js', {});
+    const manager = Object.create(DesktopManager.prototype);
+    manager._primaryIndex = 0;
+    manager._desktopList = [{monitorIndex: 0, primaryMonitor: 0}, {monitorIndex: 1, primaryMonitor: 0}];
+    let rebuilt = 0;
+    manager._createGridWindows = () => rebuilt++;
+    manager._updateDesktop = async () => {};
+    manager.updateGridWindows([{monitorIndex: 0, primaryMonitor: 1}, {monitorIndex: 1, primaryMonitor: 1}]);
+    assert.equal(manager._primaryIndex, 1);
+    assert.equal(rebuilt, 1);
+    manager.updateGridWindows([{monitorIndex: 0, primaryMonitor: 1}, {monitorIndex: 1, primaryMonitor: 1}]);
+    assert.equal(rebuilt, 1, 'identical geometry does not rebuild grids');
+});
+
+test('D-Bus initial state and transitions reach the GTK grids without replacing them', async () => {
+    const f = await fixture();
+    const control = new Signals();
+    control.get_action_state = () => ({get_boolean: () => false});
+    control.list_actions = () => control.emit('action-added', 'desktopWorkspaceActive');
+    const {DesktopManager} = await f.load('app/desktopManager.js', {
+        './dbusUtils.js': {extensionControl: control},
+    });
+    const manager = Object.create(DesktopManager.prototype);
+    const visibility = [];
+    const grid = {setWorkspaceVisible: active => visibility.push(active)};
+    manager._desktops = [grid];
+    manager._dbusAdvertiseUpdate();
+    assert.equal(manager.desktopWorkspaceActive, false);
+    control.emit('action-state-changed', 'desktopWorkspaceActive', {get_boolean: () => true});
+    control.emit('action-state-changed', 'desktopWorkspaceActive', {get_boolean: () => false});
+    assert.deepEqual(visibility, [false, true, false]);
+    assert.equal(manager._desktops[0], grid);
+});
+
+test('extension enable reaches startup handling without the removed Meta global API', async () => {
+    const f = await fixture();
+    const layoutManager = new Signals();
+    layoutManager._startingUp = true;
+    const {default: Extension} = await f.load('extension.js', {
+        'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
+        'resource:///org/gnome/shell/ui/main.js': {layoutManager},
+        './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
+        './visibleArea.js': {VisibleArea: class {}},
+        './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
+        './overviewStyle.js': {OverviewStyle: class {}},
+    });
+    const extension = new Extension({});
+    let starts = 0;
+    extension.innerEnable = () => starts++;
+    extension.enable();
+    assert.equal(starts, 0);
+    assert.equal(layoutManager.signals.size, 1);
+    layoutManager.emit('startup-complete');
+    assert.equal(starts, 1);
+});
+
+async function behaviorsFixture(activeIndex = 0) {
+    const f = await fixture(activeIndex);
+    const {MaximizeWorkspaceBehavior} = await f.load('maximizeWorkspace.js', {
+        'gi://Meta': {default: f.Meta},
+        'gi://Gio': {default: {Settings: class { get_boolean() { return true; } }}},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+    });
+    const behaviors = await f.load('workspaceBehaviors.js', {
+        'gi://GLib': {default: f.GLib},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/misc/extensionUtils.js': {ExtensionState: {ACTIVE: 1, ACTIVATING: 8, INACTIVE: 2}},
+        './maximizeWorkspace.js': {MaximizeWorkspaceBehavior},
+        './windowAttentionBell.js': {WindowAttentionBell: class { enable() {} disable() {} }},
+    });
+    const settings = Object.assign(new Signals(), {
+        values: {'maximize-windows-to-workspace': true, 'overview-on-empty-workspace': true,
+            'window-attention-system-bell': false},
+        get_boolean(key) { return this.values[key]; },
+        set_boolean(key, value) { this.values[key] = value; this.emit(`changed::${key}`, key); },
+    });
+    return {...f, ...behaviors, MaximizeWorkspaceBehavior, settings};
+}
+
+test('workspace behavior preferences toggle independently and clean up on disable/re-enable', async () => {
+    const f = await behaviorsFixture();
+    const controller = new f.WorkspaceBehaviors(f.settings);
+    controller.enable();
+    assert.equal(f.windowManager.signals.size, 7);
+    assert.equal(f.Main.overview.signals.size, 1);
+    f.settings.set_boolean('maximize-windows-to-workspace', false);
+    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.Main.overview.signals.size, 0);
+    f.switchTo(1);
+    f.flush();
+    assert.equal(f.Main.overview.shown, 1);
+    f.settings.set_boolean('overview-on-empty-workspace', false);
+    f.Main.overview.visible = false;
+    f.switchTo(2);
+    f.flush();
+    assert.equal(f.Main.overview.shown, 1);
+    f.settings.set_boolean('maximize-windows-to-workspace', true);
+    assert.equal(f.windowManager.signals.size, 7);
+    controller.disable();
+    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.Main.extensionManager.signals.size, 0);
+    assert.equal(f.settings.signals.size, 0);
+    assert.equal(f.timers.size, 0);
+    controller.enable();
+    assert.equal(f.windowManager.signals.size, 7);
+    controller.disable();
+});
+
+test('active standalone extensions prevent duplicate handling and hand off when disabled', async () => {
+    const f = await behaviorsFixture();
+    const controller = new f.WorkspaceBehaviors(f.settings);
+    const uuids = ['MaximizeWindowIntoNewWorkspace@kyleross.com', 'overview-on-empty-workspace@fthx'];
+    for (const uuid of uuids)
+        f.Main.extensionManager.extensions.set(uuid, {uuid, state: 1});
+    controller.enable();
+    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.timers.size, 0);
+    for (const uuid of uuids) {
+        const extension = {uuid, state: 2};
+        f.Main.extensionManager.extensions.set(uuid, extension);
+        f.Main.extensionManager.emit('extension-state-changed', extension);
+    }
+    assert.equal(f.windowManager.signals.size, 7);
+    const activating = {uuid: uuids[0], state: 8};
+    f.Main.extensionManager.extensions.set(activating.uuid, activating);
+    f.Main.extensionManager.emit('extension-state-changed', activating);
+    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(controller._components[1].running, true);
+    controller.disable();
+    assert.equal(f.timers.size, 0);
+});
+
+test('empty workspace overview is deferred, coalesced, and never shown over occupied Desktop', async () => {
+    const f = await behaviorsFixture();
+    f.add(new f.Window());
+    f.flush();
+    const behavior = new f.EmptyWorkspaceOverviewBehavior();
+    behavior.enable();
+    f.display.emit('window-left-monitor');
+    f.flush();
+    assert.equal(f.Main.overview.shown, 0);
+    f.switchTo(1);
+    f.display.emit('window-left-monitor');
+    f.display.emit('window-left-monitor');
+    assert.equal(f.Main.overview.shown, 0);
+    assert.equal(f.timers.size, 1);
+    f.flush();
+    assert.equal(f.Main.overview.shown, 1);
+    f.Main.overview.visible = false;
+    f.switchTo(2);
+    behavior.disable();
+    f.flush();
+    assert.equal(f.Main.overview.shown, 1, 'turning off cancels pending Overview');
+});
+
+test('fullscreen application separates from Desktop and regroups on restore', async () => {
+    const f = await behaviorsFixture();
+    const desktop = f.add(new f.Window());
+    const application = new f.Window('Files', false, false);
+    const behavior = new f.MaximizeWorkspaceBehavior();
+    behavior.enable();
+    f.flush();
+    application.fullscreen = true;
+    f.windowManager.emit('size-change', {meta_window: application}, f.Meta.SizeChange.FULLSCREEN, {});
+    f.windowManager.emit('size-changed', {meta_window: application});
+    assert.equal(application.workspace.index(), 1);
+    assert.equal(desktop.workspace.index(), 0);
+    application.fullscreen = false;
+    f.windowManager.emit('size-change', {meta_window: application}, f.Meta.SizeChange.UNFULLSCREEN, {});
+    f.windowManager.emit('size-changed', {meta_window: application});
+    assert.equal(desktop.workspace.index(), 0);
+    assert.equal(application.workspace, desktop.workspace);
+    behavior.disable();
+});
+
+test('maximized startup windows wait for startup and Overview dismissal', async () => {
+    const f = await behaviorsFixture();
+    f.add(new f.Window());
+    const application = new f.Window('Files', false, false);
+    application.maximized = 3;
+    const behavior = new f.MaximizeWorkspaceBehavior();
+    f.Main.overview.visible = true;
+    behavior.enable();
+    f.windowManager.emit('map', {meta_window: application});
+    assert.equal(f.manager.reorders, 0);
+    f.flush();
+    assert.equal(f.manager.reorders, 0);
+    f.Main.overview.visible = false;
+    f.Main.overview.emit('hidden');
+    assert.equal(application.workspace.index(), 1);
+    behavior.disable();
+});
+
+test('normal windows, transients, and Desktop never trigger workspace separation', async () => {
+    const f = await behaviorsFixture();
+    const desktop = f.add(new f.Window());
+    const application = new f.Window('Files', false, false);
+    const behavior = new f.MaximizeWorkspaceBehavior();
+    behavior.enable();
+    f.flush();
+    f.windowManager.emit('map', {meta_window: application});
+    desktop.maximized = 3;
+    f.windowManager.emit('map', {meta_window: desktop});
+    f.windowManager.emit('size-change', {meta_window: desktop}, f.Meta.SizeChange.FULLSCREEN, {});
+    f.windowManager.emit('size-changed', {meta_window: desktop});
+    application.maximized = 3;
+    application.transient = desktop;
+    f.windowManager.emit('map', {meta_window: application});
+    f.flush();
+    assert.equal(f.manager.reorders, 0);
+    behavior.disable();
+});
+
+test('destroy and toggle off cancel delayed moves and clear remembered windows', async () => {
+    const f = await behaviorsFixture();
+    f.add(new f.Window());
+    const application = new f.Window('Files', false, false);
+    application.maximized = 3;
+    const behavior = new f.MaximizeWorkspaceBehavior();
+    behavior.enable();
+    f.flush();
+    f.windowManager.emit('map', {meta_window: application});
+    assert.equal(f.timers.size, 1);
+    f.windowManager.emit('destroy', {meta_window: application});
+    f.flush();
+    assert.equal(f.manager.reorders, 0);
+    f.windowManager.emit('map', {meta_window: application});
+    behavior.disable();
+    f.flush();
+    assert.equal(f.manager.reorders, 0);
+    assert.equal(Object.keys(behavior._windowidsPendingStability).length, 0);
+    assert.equal(Object.keys(behavior._windowidsMaximized).length, 0);
+});
+
+async function bellFixture() {
+    const f = await fixture();
+    const played = [];
+    const player = {play_from_theme: (...args) => played.push(args)};
+    f.display.get_sound_player = () => player;
+    f.Main.messageTray = new Signals();
+    const controls = {audible: true};
+    const {WindowAttentionBell} = await f.load('windowAttentionBell.js', {
+        'gi://Gio': {default: {
+            Cancellable: class { cancel() { this.cancelled = true; } },
+            Settings: class { get_boolean() { return controls.audible; } },
+        }},
+        'gi://Meta': {default: {Window: f.Window}},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/ui/messageTray.js': {Urgency: {LOW: 0, NORMAL: 1, CRITICAL: 3}},
+    });
+    class WindowAttentionSource extends Signals {
+        constructor(window) {
+            super();
+            this._window = window;
+            this.policy = {enableSound: true};
+            this.notifications = [];
+            this.banners = 0;
+        }
+        addNotification(notification) {
+            this.notifications.push(notification);
+            this.emit('notification-added', notification);
+            // This models GNOME 51's notification-request-banner ordering.
+            if (notification.urgency !== 0) this.banners++;
+        }
+    }
+    const behavior = new WindowAttentionBell();
+    return {...f, behavior, played, player, controls, WindowAttentionSource,
+        notify(window, {urgency = 1, sound = true} = {}) {
+            const source = new WindowAttentionSource(window);
+            source.policy.enableSound = sound;
+            const notification = Object.assign(new Signals(), {source, urgency, acknowledged: false});
+            notification.connect('activated', () => {
+                window.focused = true;
+                window.emit('focus');
+            });
+            f.Main.messageTray.emit('source-added', source);
+            source.addNotification(notification);
+            return {source, notification};
+        },
+    };
+}
+
+test('attention bell suppresses only the banner and retains unread notification and activation', async () => {
+    const f = await bellFixture();
+    const window = new f.Window('Files', false, false);
+    window.demands_attention = true;
+    const shellOwner = {};
+    let shellRequests = 0;
+    f.display.connectObject('window-demands-attention', () => shellRequests++, shellOwner);
+    f.behavior.enable();
+    const {source, notification} = f.notify(window);
+    assert.equal(source.banners, 0);
+    assert.equal(source.notifications[0], notification);
+    assert.equal(notification.acknowledged, false);
+    assert.equal(f.played.length, 1);
+    assert.equal(f.played[0][0], 'bell-window-system');
+    assert.equal(window.has_focus(), false, 'attention must never steal focus');
+    f.display.emit('window-demands-attention', window);
+    assert.equal(shellRequests, 1, 'Shell handlers remain connected');
+    notification.emit('activated');
+    assert.equal(window.has_focus(), true, 'explicit notification activation remains available');
+    f.behavior.disable();
+    f.display.emit('window-demands-attention', window);
+    assert.equal(shellRequests, 2);
+});
+
+test('urgent and demands-attention coalesce per window until focus or both flags clear', async () => {
+    const f = await bellFixture();
+    const window = new f.Window('Files', false, false);
+    f.behavior.enable();
+    window.demands_attention = true;
+    f.notify(window);
+    window.urgent = true;
+    f.notify(window);
+    assert.equal(f.played.length, 1);
+    window.demands_attention = false;
+    window.emit('notify::demands-attention');
+    f.notify(window);
+    assert.equal(f.played.length, 1, 'remaining urgency is the same attention episode');
+    window.urgent = false;
+    window.emit('notify::urgent');
+    window.urgent = true;
+    f.notify(window);
+    assert.equal(f.played.length, 2);
+    const other = new f.Window('Terminal', false, false);
+    other.urgent = true;
+    f.notify(other);
+    assert.equal(f.played.length, 3, 'different windows get independent bells');
+    f.behavior.disable();
+});
+
+test('ordinary notifications and critical attention alerts remain unchanged', async () => {
+    const f = await bellFixture();
+    f.behavior.enable();
+    const window = new f.Window('Files', false, false);
+    const ordinary = new Signals();
+    ordinary._window = window;
+    f.Main.messageTray.emit('source-added', ordinary);
+    const notification = {source: ordinary, urgency: 1};
+    ordinary.emit('notification-added', notification);
+    assert.equal(notification.urgency, 1);
+    const critical = f.notify(window, {urgency: 3});
+    assert.equal(critical.notification.urgency, 3);
+    assert.equal(critical.source.banners, 1);
+    assert.equal(f.played.length, 0);
+    f.behavior.disable();
+});
+
+test('bell honours audible-bell and application sound settings', async () => {
+    const f = await bellFixture();
+    f.behavior.enable();
+    f.controls.audible = false;
+    const muted = f.notify(new f.Window('Files', false, false));
+    assert.equal(muted.source.banners, 0);
+    f.controls.audible = true;
+    const silentApp = f.notify(new f.Window('Chat', false, false), {sound: false});
+    assert.equal(silentApp.notification.acknowledged, false);
+    assert.equal(f.played.length, 0);
+    f.behavior.disable();
+});
+
+test('focused and skipped windows do not ring the attention bell', async () => {
+    const f = await bellFixture();
+    f.behavior.enable();
+    const focused = new f.Window('Files', false, false);
+    focused.focused = true;
+    f.notify(focused);
+    const skipped = new f.Window('Panel', false, false);
+    skipped.skip_taskbar = true;
+    f.notify(skipped);
+    assert.equal(f.played.length, 0);
+    f.behavior.disable();
+});
+
+test('sound request failure falls back to the original banner', async () => {
+    const f = await bellFixture();
+    f.player.play_from_theme = () => { throw new Error('Test sound failure'); };
+    f.behavior.enable();
+    const {source, notification} = f.notify(new f.Window('Files', false, false));
+    assert.equal(source.banners, 1);
+    assert.equal(notification.urgency, 1);
+    assert.equal(source.notifications[0], notification);
+    f.behavior.disable();
+});
+
+test('bell disable cleans up only its handlers and restores normal future banners', async () => {
+    const f = await bellFixture();
+    const window = new f.Window('Files', false, false);
+    f.behavior.enable();
+    const {source, notification} = f.notify(window);
+    const cancellable = f.played[0][2];
+    source.emit('destroy');
+    assert.equal(source.signals.size, 0);
+    window.emit('unmanaged');
+    assert.equal(window.signals.size, 0);
+    f.behavior.disable();
+    assert.equal(cancellable.cancelled, true);
+    assert.equal(f.Main.messageTray.signals.size, 0);
+    assert.equal(f.behavior._sources.size, 0);
+    assert.equal(f.behavior._windows.size, 0);
+    assert.equal(source.notifications[0], notification, 'retained entries are not removed by the bell component');
+    const normal = f.notify(new f.Window('Files', false, false));
+    assert.equal(normal.source.banners, 1);
+    f.behavior.enable();
+    f.notify(new f.Window('Files', false, false));
+    assert.equal(f.played.length, 2);
+    f.behavior.disable();
+});
+
+test('unrecognised attention-source contract leaves GNOME banners intact', async () => {
+    const f = await bellFixture();
+    f.behavior.enable();
+    const source = new f.WindowAttentionSource({});
+    f.Main.messageTray.emit('source-added', source);
+    const notification = {source, urgency: 1};
+    source.addNotification(notification);
+    assert.equal(source.banners, 1);
+    assert.equal(notification.urgency, 1);
+    assert.equal(f.played.length, 0);
+    f.behavior.disable();
+});
+
+test('system-bell preference toggles immediately and waits for the standalone remover', async () => {
+    const f = await bellFixture();
+    const {WorkspaceBehaviors} = await f.load('workspaceBehaviors.js', {
+        'gi://GLib': {default: f.GLib},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/misc/extensionUtils.js': {ExtensionState: {ACTIVE: 1, ACTIVATING: 8}},
+        './maximizeWorkspace.js': {MaximizeWorkspaceBehavior: class {}},
+        './windowAttentionBell.js': {WindowAttentionBell: f.behavior.constructor},
+    });
+    const settings = Object.assign(new Signals(), {
+        on: true,
+        get_boolean(key) { return key === 'window-attention-system-bell' && this.on; },
+        set(value) { this.on = value; this.emit('changed::window-attention-system-bell'); },
+    });
+    const controller = new WorkspaceBehaviors(settings);
+    controller.enable();
+    assert.equal(f.notify(new f.Window('Files', false, false)).source.banners, 0);
+    settings.set(false);
+    assert.equal(f.notify(new f.Window('Files', false, false)).source.banners, 1);
+    const uuid = 'windowIsReady_Remover@nunofarruca@gmail.com';
+    f.Main.extensionManager.extensions.set(uuid, {uuid, state: 1});
+    settings.set(true);
+    assert.equal(f.Main.messageTray.signals.size, 0);
+    f.Main.extensionManager.extensions.set(uuid, {uuid, state: 2});
+    f.Main.extensionManager.emit('extension-state-changed', {uuid, state: 2});
+    assert.equal(f.notify(new f.Window('Files', false, false)).source.banners, 0);
+    assert.equal(f.played.length, 2);
+    controller.disable();
+    assert.equal(f.Main.messageTray.signals.size, 0);
+    assert.equal(settings.signals.size, 0);
+});
+
+async function startupFixture(on) {
+    const f = await fixture(1);
+    let activations = 0;
+    f.workspaces[0].activate = () => { activations++; f.manager.active = f.workspaces[0]; };
+    f.Main.overview.hide = () => { f.Main.overview.visible = false; };
+    const {default: Extension} = await f.load('extension.js', {
+        'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
+        './visibleArea.js': {VisibleArea: class {}},
+        './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
+        './overviewStyle.js': {OverviewStyle: class {}},
+    });
+    const extension = new Extension({});
+    extension.data.startupViewPending = true;
+    extension.data.settings = {get_boolean: key => {
+        assert.equal(key, 'start-on-desktop'); return on;
+    }};
+    return {...f, extension, activations: () => activations};
+}
+
+test('Start on Desktop activates workspace 1 and leaves Overview once after Desktop maps', async () => {
+    const f = await startupFixture(true);
+    f.Main.overview.visible = true;
+    f.extension._applyStartupView(new f.Window('Files', false, false));
+    assert.equal(f.activations(), 0);
+    const desktop = f.add(new f.Window());
+    f.extension._applyStartupView(desktop);
+    assert.equal(f.activations(), 1);
+    assert.equal(f.Main.overview.visible, false);
+    f.extension._applyStartupView(desktop);
+    assert.equal(f.activations(), 1, 'relaunch and later maps do not reset the user view');
+});
+
+test('Start on Desktop off opens Overview without moving applications or workspaces', async () => {
+    const f = await startupFixture(false);
+    const workspace = f.manager.active;
+    const desktop = f.add(new f.Window());
+    f.extension._applyStartupView(desktop);
+    assert.equal(f.Main.overview.visible, true);
+    assert.equal(f.activations(), 0);
+    assert.equal(f.manager.active, workspace);
+    assert.equal(f.extension.data.startupViewPending, false);
+});
+
+test('Overview visibility relay creates no preview actors and cleans up when disabled', async () => {
+    const f = await fixture();
+    const changes = [];
+    const {OverviewStyle} = await f.load('overviewStyle.js', {
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/ui/windowPreview.js': {WindowPreview: class {}},
+    });
+    const relay = new OverviewStyle(active => changes.push(active));
+    relay.enable();
+    f.Main.overview.emit('showing');
+    f.Main.overview.emit('showing');
+    assert.equal(relay.active, true);
+    f.Main.overview.emit('hiding');
+    f.Main.overview.emit('hidden');
+    assert.deepEqual(changes, [true, false]);
+    f.Main.overview.emit('showing');
+    relay.disable();
+    assert.deepEqual(changes, [true, false, true, false]);
+    assert.equal(f.Main.overview.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 0);
+    f.Main.overview.visible = true;
+    relay.enable();
+    assert.equal(relay.active, true);
+    relay.disable();
+});
+
+test('Overview shadow styles only owned native previews and restores styles on exit', async () => {
+    const f = await fixture();
+    class Actor extends Signals {
+        constructor(children = []) { super(); this.children = children; }
+        get_children() { return [...this.children]; }
+    }
+    class WindowPreview extends Actor {
+        constructor(owned) {
+            super();
+            this.metaWindow = {customJS_ding: {_desktopConfigured: owned}};
+            this.style = 'color: white;';
+        }
+        get_style() { return this.style; }
+        set_style(style) { this.style = style; }
+    }
+    const desktop = new WindowPreview(true);
+    const application = new WindowPreview(false);
+    const root = new Actor([desktop, application]);
+    f.Main.layoutManager.overviewGroup = root;
+    const {OverviewStyle} = await f.load('overviewStyle.js', {
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/ui/windowPreview.js': {WindowPreview},
+    });
+    const relay = new OverviewStyle(() => {});
+    relay.enable();
+    f.Main.overview.emit('showing');
+    assert.match(desktop.style, /box-shadow:/);
+    assert.equal(application.style, 'color: white;');
+    assert.equal(root.children.length, 2, 'no decoration actors added');
+    const later = new WindowPreview(true);
+    root.children.push(later);
+    root.emit('child-added', later);
+    assert.match(later.style, /box-shadow:/);
+    root.children.pop();
+    root.emit('child-removed', later);
+    assert.equal(later.style, 'color: white;');
+    assert.equal(later.signals.size, 0);
+    f.Main.overview.emit('hiding');
+    assert.equal(desktop.style, 'color: white;');
+    assert.equal(root.signals.size, 0);
+    assert.equal(desktop.signals.size, 0);
+    f.Main.overview.emit('showing');
+    desktop.style = 'color: red;';
+    relay.disable();
+    assert.equal(desktop.style, 'color: red;', 'preserve subsequent styling by another owner');
+    assert.equal(root.signals.size, 0);
+    assert.equal(f.Main.overview.signals.size, 0);
+});
+
+test('opaque background CSS class applies only to Desktop and is removed on Overview exit', async () => {
+    const f = await fixture();
+    const {DesktopGrid} = await f.load('app/desktopGrid.js', {
+        'gi://GObject': {default: {registerClass() {}}},
+        'gi://Gtk?version=4.0': {default: {Widget: class {}}},
+        './signalManager.js': {SignalManager: class {}},
+    });
+    const grid = Object.create(DesktopGrid.prototype);
+    grid._asDesktop = true;
+    const classes = new Set(['desktopwindow']);
+    grid._window = {add_css_class: name => classes.add(name), remove_css_class: name => classes.delete(name)};
+    grid.setOverviewActive(true);
+    assert.equal(classes.has('overview-background'), true);
+    grid.setOverviewActive(false);
+    assert.deepEqual([...classes], ['desktopwindow']);
+    grid._asDesktop = false;
+    grid.setOverviewActive(true);
+    assert.equal(classes.has('overview-background'), false);
+});
+
+test('D-Bus initial Overview state and transitions reach the existing GTK grids', async () => {
+    const f = await fixture();
+    const control = new Signals();
+    control.get_action_state = () => ({get_boolean: () => true});
+    control.list_actions = () => control.emit('action-added', 'desktopOverviewActive');
+    const {DesktopManager} = await f.load('app/desktopManager.js', {
+        './dbusUtils.js': {extensionControl: control},
+    });
+    const manager = Object.create(DesktopManager.prototype);
+    const states = [];
+    const grid = {setOverviewActive: active => states.push(active)};
+    manager._desktops = [grid];
+    manager._dbusAdvertiseUpdate();
+    control.emit('action-state-changed', 'desktopOverviewActive', {get_boolean: () => false});
+    assert.deepEqual(states, [true, false]);
+    assert.equal(manager._desktops[0], grid);
+});
+
+async function backgroundFixture() {
+    const f = await fixture();
+    const settings = Object.assign(new Signals(), {
+        values: {'picture-uri': 'file:///light.jpg', 'picture-uri-dark': 'file:///dark.jpg',
+            'primary-color': '#000000000000', 'picture-options': 'zoom'},
+        get_string(key) { return this.values[key]; },
+    });
+    const style = Object.assign(new Signals(), {dark: false, get_dark() { return this.dark; }});
+    const providers = new Set();
+    const {backgroundCss, OverviewBackground} = await f.load('app/overviewBackground.js', {
+        'gi://Gio': {default: {
+            Settings: class { constructor() { return settings; } },
+            File: {new_for_uri: uri => ({
+                get_path: () => uri.startsWith('file:///') ? uri.slice(7) : null,
+                get_uri: () => uri,
+                query_exists: () => !uri.includes('missing'),
+            })},
+        }},
+        'gi://Gdk?version=4.0': {default: {
+            RGBA: class {
+                parse(value) { this.alpha = 0.2; return value !== 'invalid'; }
+                to_string() { assert.equal(this.alpha, 1); return 'rgb(0,0,0)'; }
+            },
+            Display: {get_default: () => ({})},
+        }},
+        'gi://Gtk?version=4.0': {default: {
+            CssProvider: class { load_from_string(css) { this.css = css; } },
+            STYLE_PROVIDER_PRIORITY_APPLICATION: 600,
+            StyleContext: {
+                add_provider_for_display: (_display, provider) => providers.add(provider),
+                remove_provider_for_display: (_display, provider) => providers.delete(provider),
+            },
+        }},
+    });
+    return {backgroundCss, OverviewBackground, settings, style, providers};
+}
+
+test('desktop wallpaper is rendered as an opaque GTK background with native image placement', async () => {
+    const {backgroundCss} = await backgroundFixture();
+    const css = backgroundCss('file:///wallpaper.jpg', '#000000000000', 'zoom');
+    assert.match(css, /window[.]desktopwindow[.]overview-background/);
+    assert.match(css, /background-color: rgb/);
+    assert.match(css, /url\("file:\/\/\/wallpaper.jpg"\)/);
+    assert.match(css, /background-size: cover/);
+    assert.match(css, /border-radius: 24px/);
+    assert.doesNotMatch(css, /rgba|border:|opacity/);
+    assert.match(backgroundCss('file:///wallpaper.jpg', 'invalid', 'scaled'), /background-size: contain/);
+    assert.match(backgroundCss('file:///wallpaper.jpg', '#000', 'wallpaper'), /background-repeat: repeat/);
+});
+
+test('unsupported, remote, absent wallpaper and none mode use the solid color fallback', async () => {
+    const {backgroundCss} = await backgroundFixture();
+    for (const [uri, mode] of [['file:///slideshow.xml', 'zoom'], ['https://example.test/image.jpg', 'zoom'],
+        ['file:///missing.jpg', 'zoom'], ['file:///image.jpg', 'none'], ['', 'zoom'], ['file:///image.jpg', 'spanned']]) {
+        assert.match(backgroundCss(uri, '#000', mode), /background-image: none/);
+    }
+});
+
+test('wallpaper CSS updates for light/dark and background changes, and disconnects on shutdown', async () => {
+    const f = await backgroundFixture();
+    const background = new f.OverviewBackground(f.style);
+    assert.match(background._provider.css, /light.jpg/);
+    f.style.dark = true;
+    f.style.emit('notify::dark');
+    assert.match(background._provider.css, /dark.jpg/);
+    f.settings.values['picture-uri-dark'] = 'file:///new-dark.jpg';
+    f.settings.emit('changed', 'picture-uri-dark');
+    assert.match(background._provider.css, /new-dark.jpg/);
+    background.destroy();
+    assert.equal(f.providers.size, 0);
+    assert.equal(f.settings.signals.size, 0);
+    assert.equal(f.style.signals.size, 0);
+});
+
+module.exports = {fixture};

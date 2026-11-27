@@ -2,10 +2,8 @@
 
 import subprocess
 
-sp = subprocess.run(['ps', '-ax'], capture_output = True)
-for linea in sp.stdout.decode('utf-8').split('\n'):
-    if -1 == linea.find("ding.js"):
-        continue
-    linea = linea.strip();
-    pid = linea.split(" ")[0]
-    subprocess.run(['kill', pid])
+# Restart through Shell's lifecycle instead of killing every ding.js process,
+# which could also terminate the original DING or a standalone test instance.
+uuid = 'dingspace@stevenjaycohen.com'
+subprocess.run(['gnome-extensions', 'disable', uuid], check=True)
+subprocess.run(['gnome-extensions', 'enable', uuid], check=True)

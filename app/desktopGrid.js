@@ -59,6 +59,7 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
             // Opaque black test window
             this._window.add_css_class('testwindow');
         }
+        this.setOverviewActive(this._desktopManager.desktopOverviewActive);
         this._window.set_resizable(false);
         this.connectSignal(this._window, 'close-request', () => {
             if (this._destroying)
@@ -83,7 +84,7 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
         this.setGridStatus();
         this._window.set_default_size(this._windowWidth, this._windowHeight);
         this._window.set_size_request(this._windowWidth, this._windowHeight);
-        this._window.show();
+        this.setWorkspaceVisible(this._desktopManager.desktopWorkspaceActive);
         this._window.set_size_request(this._windowWidth, this._windowHeight);
         this._window.set_default_size(this._windowWidth, this._windowHeight);
 
@@ -133,6 +134,21 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
 
     updateGridDescription(desktopDescription) {
         this._desktopDescription = desktopDescription;
+    }
+
+    setWorkspaceVisible(active) {
+        const primary = this._desktopDescription.monitorIndex === this._desktopManager._primaryIndex;
+        // Unmap secondary toplevels, rather than leaving invisible sticky
+        // MetaWindows in every workspace's window count. Keep the GTK grids
+        // and file items alive so their spatial layout is never reconstructed.
+        this._window.set_visible(!this._asDesktop || primary || active);
+    }
+
+    setOverviewActive(active) {
+        if (this._asDesktop && active)
+            this._window.add_css_class('overview-background');
+        else
+            this._window.remove_css_class('overview-background');
     }
 
     updateWindowGeometry() {

@@ -4,7 +4,7 @@
 	dh $@
 
 execute_after_dh_install:
-	dh_apparmor --profile-name=desktop-icons-ng
+	dh_apparmor --profile-name=dingspace@stevenjaycohen.com
 
 override_dh_fixperms:
 	dh_fixperms -XcreateThumbnail.js -Xding.js

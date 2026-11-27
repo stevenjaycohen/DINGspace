@@ -27,6 +27,7 @@ install_data([
     'fileUtils.js',
     'menuHelper.js',
     'notifyX11UnderWayland.js',
+    'overviewBackground.js',
     'preferences.js',
     'prefswindow.js',
     'promiseUtils.js',

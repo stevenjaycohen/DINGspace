@@ -18,6 +18,7 @@
 'use strict';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 
 class ManageWindow {
@@ -43,6 +44,9 @@ class ManageWindow {
         this.windowUnmanaged = false;
         this._keepAtTop = false;
         this._showInAllDesktops = false;
+        this._desktopConfigured = false;
+        this._mappingInhibited = false;
+        this._syncingWorkspace = false;
         // This signal is disconnected in `disable`, when `clearWindow()` is
         // called for each window to remove everything added.
         this._signalIDs.push(window.connect('notify::title', () => {
@@ -65,7 +69,77 @@ class ManageWindow {
     }
 
     refreshWindowPosition() {
-        this._moveIntoPlace();
+        this._parseTitle();
+        this.syncWorkspace();
+    }
+
+    syncWorkspace() {
+        if (!this._desktopConfigured || this._syncingWorkspace)
+            return;
+
+        this._syncingWorkspace = true;
+        try {
+            const workspace = this._X11Emulator.desktopWorkspace;
+            const active = global.workspace_manager.get_active_workspace();
+            // Secondary-monitor windows can be implicitly sticky. Unstick cannot
+            // override workspaces-only-on-primary; inhibit the entire surface.
+            const inhibit = this._window.is_on_all_workspaces() && active !== workspace;
+            if (inhibit && !this._mappingInhibited) {
+                this._window.inhibit_mapped();
+                this._mappingInhibited = true;
+            }
+            this._window.unstick();
+            if (this._window.get_workspace() !== workspace)
+                this._window.change_workspace(workspace);
+            if ((!this._window.is_on_all_workspaces() || active === workspace) && this._mappingInhibited) {
+                this._window.uninhibit_mapped();
+                this._mappingInhibited = false;
+            }
+        } finally {
+            this._syncingWorkspace = false;
+        }
+    }
+
+    _configureDesktop() {
+        if (this._desktopConfigured)
+            return;
+
+        // DESKTOP is always sticky in Mutter, including on Wayland. NORMAL
+        // gives Shell native workspace membership and transition handling.
+        this._window.set_type(Meta.WindowType.NORMAL);
+        // Keep one native Alt-Tab entry, including when on another workspace.
+        if (this._window.get_title() === 'Desktop')
+            this._window.show_in_window_list();
+        else
+            this._window.hide_from_window_list();
+        this._desktopConfigured = true;
+        this._signalIDs.push(
+            this._window.connect('workspace-changed', () => this.syncWorkspace()),
+            this._window.connect('notify::on-all-workspaces', () => this.syncWorkspace()),
+            this._window.connect('position-changed', () => this._moveIntoPlace()),
+            this._window.connect('raised', () => this._window.lower()),
+            this._window.connect('notify::above', () => {
+                if (this._window.is_above())
+                    this._window.unmake_above();
+            }),
+            this._window.connect('notify::minimized', () => {
+                if (this._window.minimized)
+                    this._window.unminimize();
+            }),
+            this._window.connect('notify::fullscreen', () => {
+                if (this._window.is_fullscreen())
+                    this._window.unmake_fullscreen();
+            }),
+            this._window.connect('notify::maximized-horizontally', () => this._unmaximizeDesktop()),
+            this._window.connect('notify::maximized-vertically', () => this._unmaximizeDesktop())
+        );
+        this.syncWorkspace();
+        this._window.lower();
+    }
+
+    _unmaximizeDesktop() {
+        if (this._window.get_maximize_flags())
+            this._window.unmaximize(Meta.MaximizeFlags.BOTH);
     }
 
     destroy() {
@@ -78,6 +152,13 @@ class ManageWindow {
         }
         if (this._keepAtTop && !this.windowUnmanaged)
             this._window.unmake_above();
+
+        if (!this.windowUnmanaged) {
+            if (this._mappingInhibited)
+                this._window.uninhibit_mapped();
+            if (this._desktopConfigured)
+                this._window.show_in_window_list();
+        }
 
         this._window = null;
         this._waylandClient = null;
@@ -118,18 +199,20 @@ class ManageWindow {
                 }
             }
             // This string must match the one at desktopManager.js
-            if (title.startsWith('Desktop Icons ')) {
+            if (title === 'Desktop' || title.startsWith('Desktop Icons ')) {
                 this._keepAtTop = false;
+                this._showInAllDesktops = false;
                 this._fixed = true;
                 try {
-                    const desktopIndex = parseInt(title.substring(14).trim());
-                    const desktopData = this._X11Emulator.getMonitorData(desktopIndex - 1);
+                    const desktopIndex = title === 'Desktop'
+                        ? Main.layoutManager.primaryIndex : parseInt(title.substring(14).trim()) - 1;
+                    const desktopData = this._X11Emulator.getMonitorData(desktopIndex);
                     this._x = desktopData.x + desktopData.windowMarginLeft;
                     this._y = desktopData.y + desktopData.windowMarginTop;
                 } catch (e) {
                     console.log(`Exception ${e.message}.\n${e.stack}`);
                 }
-                this._window.set_type(Meta.WindowType.DESKTOP);
+                this._configureDesktop();
             }
             if (this._keepAtTop !== keepAtTop) {
                 if (this._keepAtTop)
@@ -159,6 +242,7 @@ export class EmulateX11WindowType {
         this._windowList = [];
         this._waylandClient = null;
         this._monitorData = [];
+        this._desktopWorkspace = null;
     }
 
     setMonitorData(data) {
@@ -181,6 +265,33 @@ export class EmulateX11WindowType {
     }
 
     enable() {
+        this.holdDesktopWorkspace();
+        console.log('DINGspace: desktop assigned to workspace 1');
+        global.workspace_manager.connectObject(
+            'active-workspace-changed', () => {
+                const onDesktop = global.workspace_manager.get_active_workspace() === this._desktopWorkspace;
+                if (onDesktop !== this._onDesktop) {
+                    console.debug(`DINGspace: ${onDesktop ? 'entering' : 'leaving'} desktop workspace`);
+                    this._onDesktop = onDesktop;
+                }
+                this._syncWorkspaces();
+            },
+            'workspaces-reordered', () => this._syncWorkspaces(),
+            'notify::n-workspaces', () => this._syncWorkspaces(), this);
+        global.display.connectObject('restacked', () => {
+            // Only lower our own surfaces, and only if an ordinary window is
+            // below them. This avoids restack loops between desktop monitors.
+            const windows = global.get_window_actors().map(actor => actor.get_meta_window());
+            let applicationBelow = false;
+            for (const window of windows) {
+                if (window.customJS_ding?._desktopConfigured) {
+                    if (applicationBelow)
+                        window.lower();
+                } else if (window.get_window_type() !== Meta.WindowType.DESKTOP) {
+                    applicationBelow = true;
+                }
+            }
+        }, this);
         global.display.connectObject('window-created', (_, window) => {
             if (this._waylandClient && this._waylandClient.query_window_belongs_to(window))
                 this.addWindow(window);
@@ -188,6 +299,7 @@ export class EmulateX11WindowType {
     }
 
     disable() {
+        global.workspace_manager.disconnectObject(this);
         for (const window of this._windowList)
             this._clearWindow(window);
 
@@ -195,13 +307,15 @@ export class EmulateX11WindowType {
 
         // disconnect signals
         global.display.disconnectObject(this);
-        this.refreshWindowsPosition();
+        this._desktopWorkspace = null;
     }
 
     addWindow(window) {
         window.customJS_ding = new ManageWindow(window, this._waylandClient, this);
         this._windowList.push(window);
         window.customJS_ding.unmanagedID = window.connect('unmanaged', iWindow => {
+            // Keep the workspace during GTK monitor recreation or app restart.
+            this.holdDesktopWorkspace();
             iWindow.customJS_ding.windowUnmanaged = true;
             this._clearWindow(iWindow);
             this._windowList = this._windowList.filter(item => item !== iWindow);
@@ -213,6 +327,27 @@ export class EmulateX11WindowType {
         this._windowList.forEach(window => {
             window.customJS_ding.refreshWindowPosition();
         });
+    }
+
+    get desktopWorkspace() {
+        return this._desktopWorkspace;
+    }
+
+    holdDesktopWorkspace() {
+        this._desktopWorkspace = global.workspace_manager.get_workspace_by_index(0);
+        // The primary desktop surface keeps this workspace occupied normally.
+        // Shell's public grace API bridges startup and subprocess restart gaps.
+        Main.wm.keepWorkspaceAlive(this._desktopWorkspace, 10000);
+    }
+
+    _syncWorkspaces() {
+        const workspace = global.workspace_manager.get_workspace_by_index(0);
+        if (workspace !== this._desktopWorkspace) {
+            this.holdDesktopWorkspace();
+            console.debug('DINGspace: desktop reassigned to workspace 1');
+        }
+        for (const window of this._windowList)
+            window.customJS_ding.syncWorkspace();
     }
 
     _clearWindow(window) {

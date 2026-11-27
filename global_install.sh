@@ -2,7 +2,7 @@
 
 PREFIX=/usr
 
-sudo rm -rf ${PREFIX}/share/gnome-shell/extensions/ding@rastersoft.com/*
+sudo rm -rf ${PREFIX}/share/gnome-shell/extensions/dingspace@stevenjaycohen.com/*
 rm -rf .build
 mkdir .build
 meson setup --prefix=${PREFIX} .build

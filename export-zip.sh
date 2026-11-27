@@ -10,25 +10,15 @@ set -e
 
 REPO_DIR="$(pwd)"
 BUILD_DIR="${REPO_DIR}/builddir"
-UUID="ding@rastersoft.com"
+UUID="dingspace@stevenjaycohen.com"
 LOCAL_PREFIX="${REPO_DIR}/${UUID}"
 EXTENSIONS_DIR="${LOCAL_PREFIX}/share/gnome-shell/extensions/${UUID}"
 SCHEMADIR="${LOCAL_PREFIX}/share/glib-2.0/schemas"
 
 # Check old builddir
-if [ -d "${PWD}/${BUILD_DIR}" ]; then
-  echo "A current build directory already exists. Would you like to remove it?"
-  select yn in "Yes" "No"; do
-    case $yn in
-      Yes )
-        rm -rf "${PWD:?}/${BUILD_DIR}"
-        echo "Build directory was removed succesfuly"
-      break;;
-      No )
-        echo "The old build directory must be removed first. Exiting"
-      exit;;
-    esac
-  done
+if [ -e "${BUILD_DIR}" ] || [ -e "${LOCAL_PREFIX}" ] || [ -e "${REPO_DIR}/${UUID}.zip" ]; then
+  echo "Build directory, staging directory, or DINGspace ZIP already exists; move it aside first." >&2
+  exit 1
 fi
 
 # Meson build
@@ -42,13 +32,12 @@ ninja -C "${BUILD_DIR}" install
 echo -e "\\n# --------------------------"
 echo "# Create extension ZIP file"
 echo "# --------------------------"
-rm -rf "${REPO_DIR}/${UUID}.zip" "${LOCAL_PREFIX}/${UUID}.zip"
 cd "${LOCAL_PREFIX}" || exit
 mkdir schemas
 cp "${SCHEMADIR}"/*.xml schemas/
-#glib-compile-schemas schemas/
+glib-compile-schemas schemas/
 cp -r "${EXTENSIONS_DIR}"/* .
-zip -qr "${UUID}.zip" ./*.js ./*.css ./*.json ./locale ./schemas ./app
+zip -qr "${UUID}.zip" ./*.js ./*.json ./*.desktop ./locale ./schemas ./app
 mv -f "${UUID}.zip" "${REPO_DIR}/"
 cd "${REPO_DIR}" || exit
 

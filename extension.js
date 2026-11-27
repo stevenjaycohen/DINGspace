@@ -28,8 +28,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import * as EmulateX11 from './emulateX11WindowType.js';
 import * as VisibleArea from './visibleArea.js';
+import {WorkspaceBehaviors} from './workspaceBehaviors.js';
+import {OverviewStyle} from './overviewStyle.js';
 
-export default class DING extends Extension {
+export default class DINGspace extends Extension {
     constructor(metadata) {
         super(metadata);
         this.DesktopIconsUsableArea = null;
@@ -66,6 +68,15 @@ export default class DING extends Extension {
     }
 
     disable() {
+        if (this.data.overviewStyle) {
+            this.data.overviewStyle.disable();
+            this.data.overviewStyle = null;
+        }
+        this.data.startupViewPending = false;
+        if (this.data.workspaceBehaviors) {
+            this.data.workspaceBehaviors.disable();
+            this.data.workspaceBehaviors = null;
+        }
         this.DesktopIconsUsableArea = null;
         this.data.isEnabled = false;
         this.killCurrentProcess();
@@ -117,6 +128,8 @@ export default class DING extends Extension {
             global.window_manager.disconnect(this.data.sizeChangedId);
             this.data.sizeChangedId = 0;
         }
+        global.workspace_manager.disconnectObject(this);
+        global.window_manager.disconnectObject(this);
     }
 
     /**
@@ -128,10 +141,24 @@ export default class DING extends Extension {
             this.data.startupPreparedId = null;
         }
 
-        // Exit the overview mode on startup
-        Main.overview.hide();
-
         this.data.x11Manager.enable();
+        this.data.overviewStyle = new OverviewStyle(active => {
+            if (this.data.actionGroup)
+                this.data.actionGroup.change_action_state('desktopOverviewActive', new GLib.Variant('b', active));
+        });
+        this.data.overviewStyle.enable();
+        this.data.settings = this.getSettings('org.gnome.shell.extensions.dingspace');
+        this.data.workspaceBehaviors = new WorkspaceBehaviors(this.data.settings);
+        this.data.workspaceBehaviors.enable();
+        this.data.startupViewPending = true;
+        global.window_manager.connectObject('map', (_manager, actor) => this._applyStartupView(actor.meta_window), this);
+        global.workspace_manager.connectObject(
+            'active-workspace-changed', () => this.updateDesktopWorkspaceState(),
+            'workspaces-reordered', () => {
+                this.updateDesktopGeometry();
+                this.updateDesktopWorkspaceState();
+            },
+            'notify::n-workspaces', () => this.updateDesktopWorkspaceState(), this);
 
         /*
         * If the desktop geometry changes (because a new monitor has been added, for example),
@@ -162,7 +189,7 @@ export default class DING extends Extension {
             this.data.launchDesktopId = 0;
         }
 
-        this.data.dbusConnectionId = Gio.bus_own_name(Gio.BusType.SESSION, 'com.rastersoft.dingextension', Gio.BusNameOwnerFlags.NONE, null, connection => {
+        this.data.dbusConnectionId = Gio.bus_own_name(Gio.BusType.SESSION, 'com.stevenjaycohen.dingspace.extension', Gio.BusNameOwnerFlags.NONE, null, connection => {
             this.data.dbusConnection = connection;
 
             this.data.disableTimer = new Gio.SimpleAction({
@@ -177,9 +204,13 @@ export default class DING extends Extension {
             this.data.actionGroup = new Gio.SimpleActionGroup();
             this.data.actionGroup.add_action(this.data.disableTimer);
             this.data.actionGroup.add_action(this.data.desktopGeometry);
+            this.data.actionGroup.add_action(Gio.SimpleAction.new_stateful(
+                'desktopWorkspaceActive', null, this.getDesktopWorkspaceActive()));
+            this.data.actionGroup.add_action(Gio.SimpleAction.new_stateful(
+                'desktopOverviewActive', null, new GLib.Variant('b', this.data.overviewStyle.active)));
 
             this.data.dbusConnectionGroupId = this.data.dbusConnection.export_action_group(
-                '/com/rastersoft/dingextension/control',
+                '/com/stevenjaycohen/dingspace/extension/control',
                 this.data.actionGroup
             );
             this.launchDesktop();
@@ -208,6 +239,28 @@ export default class DING extends Extension {
     /**
      *
      */
+    getDesktopWorkspaceActive() {
+        return new GLib.Variant('b', global.workspace_manager.get_active_workspace_index() === 0);
+    }
+
+    updateDesktopWorkspaceState() {
+        if (this.data.actionGroup)
+            this.data.actionGroup.change_action_state('desktopWorkspaceActive', this.getDesktopWorkspaceActive());
+    }
+
+    _applyStartupView(window) {
+        if (!this.data.startupViewPending || !window?.customJS_ding?._desktopConfigured ||
+            window.get_title() !== 'Desktop')
+            return;
+        this.data.startupViewPending = false;
+        if (this.data.settings.get_boolean('start-on-desktop')) {
+            global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());
+            Main.overview.hide();
+        } else {
+            Main.overview.show();
+        }
+    }
+
     updateDesktopGeometry() {
         if (this.data.actionGroup && (Main.layoutManager.monitors.length !== 0)) {
             this.data.actionGroup.change_action_state('desktopGeometry', this.getDesktopGeometry());
@@ -221,7 +274,7 @@ export default class DING extends Extension {
     getDesktopGeometry() {
         const desktopVariantList = [];
         const desktopList = [];
-        const ws = global.workspace_manager.get_active_workspace();
+        const ws = global.workspace_manager.get_workspace_by_index(0);
         const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
         for (let monitorIndex = 0; monitorIndex < Main.layoutManager.monitors.length; monitorIndex++) {
             const area = this.data.visibleArea.getMonitorGeometry(ws, monitorIndex);
@@ -281,7 +334,8 @@ export default class DING extends Extension {
      * debug it.
      */
     launchDesktop() {
-        console.log('Launching DING process');
+        console.log('DINGspace: launching desktop process');
+        this.data.x11Manager.holdDesktopWorkspace();
         const argv = [];
         argv.push(GLib.build_filenamev([this.path, 'app', 'ding.js']));
         // Specify that it must work as true desktop
@@ -290,7 +344,7 @@ export default class DING extends Extension {
         argv.push('-P');
         argv.push(GLib.build_filenamev([this.path, 'app']));
 
-        this.data.currentProcess = new LaunchSubprocess(0, 'DING');
+        this.data.currentProcess = new LaunchSubprocess(0, 'DINGspace');
         this.data.currentProcess.set_cwd(GLib.get_home_dir());
         if (this.data.currentProcess.spawnv(argv) === null) {
             this.doRelaunch(1000);
@@ -351,7 +405,7 @@ class LaunchSubprocess {
             this.subprocess = this._waylandClient.get_subprocess();
         } catch (e) {
             this.subprocess = null;
-            console.log(`Error while trying to launch DING process: ${e.message}\n${e.stack}`);
+            console.log(`Error while trying to launch DINGspace process: ${e.message}\n${e.stack}`);
         }
         this._launcher.close();
         this._launcher = null;
@@ -373,7 +427,9 @@ class LaunchSubprocess {
             if (Main.layoutManager.monitors.length !== 0) {
                 // This ensures that, if the DING window isn't detected in three seconds
                 // after launch, the desktop will be killed and, thus, relaunched again.
-                this._waiting_for_windows = Main.layoutManager.monitors.length;
+                // Secondary GTK surfaces are intentionally unmapped away from
+                // workspace 1; only the primary surface is required at startup.
+                this._waiting_for_windows = 1;
                 this._launch_timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 6000, () => {
                     this._launch_timer = 0;
                     this.subprocess.force_exit();

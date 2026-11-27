@@ -73,6 +73,25 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
     if (!frame.add)
         frame.add = frame.append;
 
+    frame.add(buildSwitcher(desktopSettings, 'start-on-desktop', _('Start on Desktop')));
+    frame.add(new Gtk.Label({
+        label: _('When off, start in Overview. Applies at the next login or extension enable.'),
+        xalign: 0,
+        wrap: true,
+        max_width_chars: 60,
+        css_classes: ['dim-label'],
+    }));
+    frame.add(buildSwitcher(desktopSettings, 'maximize-windows-to-workspace', _('Move maximized and fullscreen windows to workspaces')));
+    frame.add(buildSwitcher(desktopSettings, 'overview-on-empty-workspace', _('Show Overview on empty workspaces')));
+    frame.add(buildSwitcher(desktopSettings, 'window-attention-system-bell', _('Use system bell for “Window is ready” alerts')));
+    frame.add(new Gtk.Label({
+        label: _('Play the system bell instead of showing a banner. Keep the notification in the notification list.'),
+        xalign: 0,
+        wrap: true,
+        max_width_chars: 60,
+        css_classes: ['dim-label'],
+    }));
+    frame.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
 
     frame.add(buildSelector(desktopSettings, 'icon-size', _('Size for the desktop icons'), {'tiny': _('Tiny'), 'small': _('Small'), 'standard': _('Standard'), 'large': _('Large')}));
     frame.add(buildSwitcher(desktopSettings, 'show-home', _('Show the personal folder in the desktop')));

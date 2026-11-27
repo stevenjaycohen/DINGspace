@@ -1,40 +1,158 @@
-# DING Desktop Icons New Generation
+# DINGspace
 
 ## What  is it
 
-Desktop Icons NG for GNOME Shell. It is a fork/rewrite of the official 'Desktop Icons' extension,
-with these advantages:
+DINGspace makes the spatial Desktop a place you switch to: **workspace 1**.
+It is based on [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/desktop-icons-ng)
+by Sergio Costas and retains its GTK4 desktop application and file-management features.
+
+The primary desktop window appears as **Desktop** in GNOME's normal Alt-Tab application
+switcher. Selecting it returns to workspace 1. The window fills the desktop work area and
+stays below applications; it does not enter GNOME fullscreen mode. With GNOME's native
+current-workspace-only switcher option enabled, cross-workspace Alt-Tab entries are filtered
+by GNOME; DINGspace does not override that option.
+
+Desktop icons and surfaces remain on workspace 1 when you switch away. The primary surface
+keeps that workspace occupied even with no ordinary applications. Other workspaces keep
+their dynamic or fixed configuration. DINGspace does not change global workspace settings.
+Applications can still open on the Desktop workspace. Two optional workspace behaviors,
+both on by default, manage maximized/fullscreen applications and show Overview on empty
+workspaces, as described below. Desktop is an ordinary window in Overview, using GNOME's
+own rendering and activation behavior.
+An additional default-on preference replaces “Window is ready” banners with the system bell.
+
+In Activities Overview, the desktop window paints its configured wallpaper as an opaque
+background, so GNOME scales the background and icons together as one native window preview.
+It adds no outline or separate Shell decoration actor. GNOME's close button and focus behavior
+remain unchanged. Static local wallpaper images support zoom, scaled, stretched, centered,
+and tiled placement. Missing images, XML slideshows, unsupported modes such as spanned, and
+the no-picture setting use the configured solid primary background color instead. The dark
+wallpaper is selected when libadwaita is in dark mode. Wallpaper and theme changes are observed.
+Leaving Overview restores the normal transparent desktop window; other previews are untouched.
+
+The existing DING features remain in the application:
 
 * Drag'n'Drop, both inside the desktop, between desktop and applications, and nautilus windows
 * Allows to use "Open with..." option with several files
 * When hovering or clicking on an icon with a name too large to fit, it shows the full name
 * Doesn't hang the compositor when there is too much activity in the desktop folder
-* And much more...
+* Manual spatial positioning and persistent file metadata
+* Files, folders, launchers, Home, Trash, mounted drives, and network locations
+* The existing opposite-side placement option for drives and special locations
+* Thumbnails, context menus, file operations, and multi-monitor grids
 
 ## Requirements
 
-* GNOME Shell >= 50
-* Nautilus >= 4.0
+* Debian Testing, GNOME Shell 51, Wayland
+* Nautilus (the Debian package requires version 50 or later)
 * File-roller >= 3.38 or Gnome AutoAr (including gir1.2 files)
 * Desktop folder already created
 
 ## Manual installation
 
-The easiest way of installing DING is to run the `local_install.sh` script. It performs the build steps
+The easiest way of installing DINGspace is to run the `local_install.sh` script. It performs the build steps
 specified in the next section.
 
-In Ubuntu, unfortunately, it is not possible to use it directly because the internal desktop-icons-ng
-extension interferes. Fortunately, you can use the ubuntu_install.sh script.
+DINGspace **replaces DING as the active desktop extension**. Disable original DING before
+enabling DINGspace; leaving both enabled would produce two desktop applications. Neither
+the installer nor the extension automatically changes another extension's enabled state.
+The original DING files and settings are retained for switching back.
+
+```bash
+./local_install.sh
+gnome-extensions disable ding@rastersoft.com
+gnome-extensions enable dingspace@stevenjaycohen.com
+```
+
+A newly installed extension may require logging out and back in before Shell discovers it.
+The UUID is `dingspace@stevenjaycohen.com`; the application and D-Bus namespace is
+`com.stevenjaycohen.dingspace`, and settings use `org.gnome.shell.extensions.dingspace`.
+Install and refresh scripts target DINGspace only. Existing icon position metadata remains
+on the same desktop files. Preferences use a separate schema and start with DING's defaults;
+there is no automatic migration or modification of original DING's settings.
+
+## Workspace and attention preferences
+
+**Start on Desktop** defaults to **on**. After the primary Desktop surface first maps at login
+or extension enable, it activates workspace 1 and leaves Overview. With this switch off,
+DINGspace opens Overview instead. It does not move application windows. Changing the switch
+does not interrupt the current view; it applies at the next login or extension enable, and
+application restarts or later monitor-window recreation do not reset the view. The settings
+key is `start-on-desktop`.
+
+The existing DINGspace preferences window includes two independent switches, both **on by
+default**. Changes take effect immediately without restarting the desktop application:
+
+* **Move maximized and fullscreen windows to workspaces** separates these applications into
+  workspaces and regroups them when restored. This incorporates the behavior of the installed
+  “Maximize Window Into New Workspace” version 5, including monitor handling, its startup
+  grace period, and deferral while Overview is open. Normal windows are not separated just
+  because they open. The Desktop surface cannot trigger separation, but counts as an occupied
+  workspace when deciding where applications should go.
+* **Show Overview on empty workspaces** opens Activities Overview when entering an empty
+  workspace or when its last window leaves. The Desktop window makes workspace 1 occupied,
+  so this does not open Overview over the Desktop.
+
+The settings keys are `maximize-windows-to-workspace` and `overview-on-empty-workspace`,
+under `org.gnome.shell.extensions.dingspace`. Turning a behavior off disconnects its handlers
+and cancels pending callbacks; it does not undo window placements already made. Turning it
+back on starts fresh tracking. Changing either preference leaves icon placement unchanged.
+
+The standalone extensions are no longer required. Disable them to use DINGspace's switches:
+
+```bash
+gnome-extensions disable MaximizeWindowIntoNewWorkspace@kyleross.com
+gnome-extensions disable overview-on-empty-workspace@fthx
+```
+
+DINGspace never changes those extensions' enabled state itself. If a standalone counterpart
+is active or activating, the corresponding integrated behavior waits; it takes over once the
+standalone extension is disabled. This prevents two handlers from moving the same windows.
+While a standalone extension is active, its behavior remains controlled by that extension,
+even if the corresponding DINGspace preference is off.
+
+The third switch is **Use system bell for “Window is ready” alerts**, also **on by default**.
+Its description is “Play the system bell instead of showing a banner. Keep the notification
+in the notification list.” Its settings key is `window-attention-system-bell`.
+
+When enabled, GNOME still creates its ordinary window-attention notification. DINGspace
+lowers only that notification's urgency before a banner is requested, keeping it unread in
+the notification list, and requests the `bell-window-system` sound through Mutter's native
+sound player. The application stays in place and does not take focus. Clicking its retained
+notification still uses GNOME's normal activation behavior. GNOME may remove the entry when
+the window gains focus or clears its attention request, just as it normally does; this is
+the notification list, not a permanent history archive.
+
+The two attention signals for one window are coalesced into one bell until the window gains
+focus or both attention flags clear. The existing system audible-bell preference and the
+application's notification sound policy are honoured. Ordinary application notifications
+and critical alerts are unchanged. Turning the switch off restores normal future banners;
+it does not replay or delete earlier list entries. If a sound request throws an error, the
+normal banner is kept as a fallback.
+
+Unlike the separate notification remover, this implementation does not disconnect Shell's
+attention handlers, block signal IDs, override methods, or change focus. It observes
+`source-added` and `notification-added`. There is one narrowly isolated GNOME 51 adapter in
+`windowAttentionBell.js`: recognising Shell's non-exported `WindowAttentionSource` and its
+`_window` reference. If that contract is unavailable, the normal banner is left intact and a
+diagnostic is logged. Future GNOME versions need review of this adapter.
+
+Disable **Window Is Ready - Notification Remover** to use this feature. As with the workspace
+components, DINGspace waits while the standalone remover is active, and does not change its
+enabled state itself. Live validation of the integrated behaviors is still required.
 
 ## Internal architecture
 
 The code is divided in two parts: a classic Gtk4 program that manages the whole desktop, and a little
-extension (comprised only by the files 'extension.js', 'visibleArea.js' and
-'emulateX11WindowType.js') that have these roles:
+extension (principally 'extension.js', 'visibleArea.js', 'emulateX11WindowType.js',
+'workspaceBehaviors.js', 'maximizeWorkspace.js', and 'windowAttentionBell.js') that have these roles:
 
 * Launch the desktop program at startup, relaunch it if it dies, and kill it if the extension is disabled
-* Identify the desktop windows and keep it at the bottom of the windows stack, in all desktops
+* Identify its own desktop windows, bind them to workspace 1, and keep them below applications
 * Detect changes in the desktop/monitors geometry and notify the main desktop program of them
+* Start and stop the two optional workspace behaviors according to preferences
+* Optionally replace window-attention banners with a bell while retaining their list entries
+* Notify the desktop program when Overview opens so it can paint an opaque wallpaper background
 
 These two last items are paramount in Wayland systems, because there an application can neither set its
 role as freely as in X11, nor get that information.
@@ -45,32 +163,53 @@ passing an UUID through STDIN and putting it in the window title. But since Gnom
 a new API that allows to check whether a window belongs to an specific process launched from an
 extension, which makes the code much cleaner and straightforward.
 
-The extension monitors all 'map' signals, and when a window from the DING process previously
-launched is mapped, it knows that it is the desktop window. It stores that window object, sends it to
-the bottom of the stack, and connects to three signals:
+The extension uses `Meta.WaylandClient` ownership checks before recognizing any desktop
+window by title. Other applications cannot opt into its handling by using the same title.
+Auxiliary DING dialogs retain the upstream title-flag handling.
 
-* raised: it is called every time the window is sent to the front, so in the callback, the extension
-sends it again to the bottom.
-* position-changed: although the window doesn't have titlebar, it still is possible to move it using
-Alt+F7, or pressing Super and dragging it with the mouse, so this callback returns the window to the
-right possition every time the user tries to move it.
-* unmanaged: called when the window disappears. It deletes the UUID, and waits for the desktop program
-to be killed (it will be relaunched again by the extension, and, of course, a new UUID will be used).
+Mutter 51 marks `DESKTOP` windows always-sticky; `unstick()` only clears requested
+stickiness. Shell also clones `DESKTOP` windows into every workspace's transition
+background. DINGspace therefore uses `NORMAL` windows with native workspace membership,
+lowers only its own surfaces, repairs attempted moves/minimization/maximization, and leaves
+the primary surface in normal window lists. This preserves desktop positioning and stacking
+by managing these particular windows rather than using Mutter's inherently sticky desktop
+layer. No Shell methods or workspace manager are replaced.
 
-It also monitors other signals to ensure that the desktop receives the focus only when there are no
-other windows in the current desktop, and to keep the icons in the right screen, no matter if the
-user changes to another virtual desktop.
+The primary surface keeps workspace 1 occupied in Shell's dynamic tracker. Shell's public
+`keepWorkspaceAlive()` provides a 10-second grace period during application startup,
+window recreation, and process restarts. Repeated launch attempts renew that grace period.
+If another extension explicitly reorders workspaces, only DINGspace's surfaces follow the
+new first workspace; DINGspace does not reorder application workspaces itself.
 
-The extension also intercepts three Gnome Shell system calls, in order to hide the desktop windows
-from the tab switcher and the Activities mode. These are 'Meta.Display.get_tab_list()',
-'Shell.Global.get_window_actors()', and 'Meta.Workspace.list_windows()'.
+When workspaces are limited to the primary monitor, Mutter also makes secondary-monitor
+windows implicitly sticky. DINGspace immediately inhibits mapping of those entire surfaces
+on departure, then sends the active-workspace state over its existing D-Bus connection.
+GTK unmaps the secondary toplevels while retaining their grids, file items, and icon positions.
+Returning remaps the same GTK windows. This avoids leaving invisible sticky MetaWindows in
+other workspaces' window counts. The primary surface stays mapped on its own workspace,
+ready for native Alt-Tab activation. No timer polls workspace state.
+
+The relevant GNOME 51 sources are Mutter's
+[window handling](https://gitlab.gnome.org/GNOME/mutter/-/blob/gnome-51/src/core/window.c)
+and Shell's [workspace tracker](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/gnome-51/js/ui/windowManager.js),
+[transition backgrounds](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/gnome-51/js/ui/workspaceAnimation.js),
+and [application tracking](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/gnome-51/src/shell-window-tracker.c).
+
+`overviewStyle.js` relays Overview visibility over the existing D-Bus action group and
+adds a subtle shadow to DINGspace's existing native window previews while Overview is open.
+It restores their previous styling and disconnects its actor-tree observers on exit.
+The GTK application adds or removes an `overview-background` CSS class on its own desktop
+windows. `app/overviewBackground.js` uses the existing GNOME background settings to supply
+the opaque image or solid color. Native GNOME preview rendering handles bounds, scaling,
+and clipping; no preview actors, geometry constraints, or Shell method overrides are added.
+The visibility and background-setting signal handlers are disconnected when disabled or
+when the desktop application exits.
 
 ## Launching the Desktop Icons application stand-alone
 
 It is possible to launch the desktop icons application in stand-alone mode to do debugging and
-testing, but, of course, it will behave as a classic Gtk program: there will be a window with its
-titlebar, and the background won't be transparent (it could be, but since the idea is to do debug,
-it is better this way). To do so, just launch './ding.js' from the repository directory. If it can't
+testing, but it uses opaque application windows instead of workspace-bound desktop surfaces.
+To do so, run `./app/ding.js -P ./app` from the repository directory. If it can't
 find the schemas file, just enter the 'schemas' folder and type 'glib-compile-schemas .', and retry.
 
 It accepts the following command line parameters:
@@ -100,12 +239,12 @@ For a regular use and local development these are the steps to build the
 project and install it:
 
 ```bash
-meson --prefix=$HOME/.local/ --localedir=share/gnome-shell/extensions/ding@rastersoft.com/locale .build
+meson setup --prefix="$HOME/.local/" --localedir=share/gnome-shell/extensions/dingspace@stevenjaycohen.com/locale .build
 ninja -C .build install
 ```
 
 It is strongly recommended to delete the destination folder
-($HOME/.local/share/gnome-shell/extensions/ding@rastersoft.com) before doing this, to ensure that no old
+($HOME/.local/share/gnome-shell/extensions/dingspace@stevenjaycohen.com) before doing this, to ensure that no old
 data is kept.
 
 ## Installing with Puppet
@@ -133,7 +272,81 @@ To create a ZIP file with the extension, just run:
 ./export-zip.sh
 ```
 
-This will create the file `ding@rastersoft.com.zip` with the extension, following the rules for publishing at extensions.gnome.org.
+This creates `dingspace@stevenjaycohen.com.zip`. The exporter refuses to replace existing
+build/staging directories or an existing ZIP. The ZIP includes a companion application
+descriptor, `com.stevenjaycohen.dingspace.desktop`, for the **Desktop** application identity.
+Meson installs that descriptor automatically. When installing only the ZIP, install its
+descriptor separately before enabling DINGspace:
+
+```bash
+install -Dm644 "$HOME/.local/share/gnome-shell/extensions/dingspace@stevenjaycohen.com/com.stevenjaycohen.dingspace.desktop" \
+    "$HOME/.local/share/applications/com.stevenjaycohen.dingspace.desktop"
+```
+
+Without the descriptor, Shell may show the application ID instead of Desktop in Alt-Tab.
+
+## Validation
+
+Run the dependency-free model tests with Node's VM module support:
+
+```bash
+node --experimental-vm-modules tests/workspaces.test.cjs
+```
+
+The tests execute the real window manager and grid visibility code with Mutter/Shell/GTK
+substitutes. They cover ownership, workspace binding and reorder, secondary mapping,
+stacking, native window-list membership, geometry, state repair, and cleanup. They do not
+prove compositor timing, focus, transitions, or file operations in a graphical session.
+
+Before using this as the everyday desktop, check in GNOME 51 Wayland:
+
+| Scenario | Expected result |
+| --- | --- |
+| Login or enable | Desktop belongs to workspace 1; the optional maximize behavior observes its startup grace period |
+| Workspace 2 and later | No desktop surfaces, focus, or sticky secondary desktop windows |
+| Return to workspace 1 | All monitor grids return with icon positions intact |
+| Alt-Tab to Desktop | Native activation returns to workspace 1 |
+| Close the last application elsewhere | Normal dynamic pruning and the empty-workspace extension's behavior |
+| Switch or swipe between application workspaces | No desktop leakage during or after transitions |
+| Activities Overview | Desktop workspace remains accessible through ordinary GNOME behavior |
+| Dynamic and fixed workspace modes | Workspace 1 persists; global settings remain unchanged |
+| Multiple monitors, primary change, hotplug, scaling | Correct grids and positions; no orphaned surfaces |
+| Disable/re-enable | Desktop process exits, handlers are disconnected, surfaces return on enable |
+| Restart session | Desktop workspace and native Desktop app entry return |
+| Drag-and-drop, menus, thumbnails, file operations, drives | Existing DING features still work |
+| Each workspace preference off/on | Only that behavior stops/restarts; pending callbacks are cancelled on off |
+| Maximized/fullscreen application restored | Separation and regrouping match the previous standalone extension |
+| Standalone counterparts enabled | Matching integrated behavior waits instead of running twice |
+| Window requests attention with system-bell preference on | One bell per attention episode, no pop-up, unread list entry retained |
+| System-bell preference off | Normal future “Window is ready” banners |
+| Other notifications or critical alerts | Unchanged notification behavior |
+| Overview and wallpaper/theme changes | Desktop's native window preview has an opaque wallpaper or solid-color background, with no outline |
+| Leave Overview | The Desktop window returns to its normal transparent background |
+| Start on Desktop on/off | On opens workspace 1 outside Overview; off starts in Overview after the Desktop surface maps |
+
+These graphical scenarios have not yet been tested for this implementation.
+
+## Upstream maintenance
+
+This repository preserves DING's history and attribution. `origin` is DINGspace on GitHub;
+`upstream` remains `https://gitlab.com/rastersoft/desktop-icons-ng.git`. Licensing and original
+copyright notices are retained. The `ding` translation domain is intentionally retained for
+the existing catalogs. Workspace handling is concentrated in `emulateX11WindowType.js`, with
+a small D-Bus visibility addition in the existing extension and GTK application. Future
+upstream updates need particular review in those files and the identity/packaging files.
+
+`maximizeWorkspace.js` is adapted from kyledross's
+[Maximize Window Into New Workspace](https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace),
+using the installed version 5 source and retaining its GPL-2.0-or-later notice. Its own
+metadata credits the earlier extension by balintbarna. The integrated component keeps
+per-instance tracking and cleans up its timers and window references when disabled.
+Updates to that standalone extension are not automatically applied to DINGspace; future
+fixes must be reviewed and ported manually.
+
+The empty-workspace component independently implements the behavior of fthx's
+[Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace), as
+observed in installed version 2; it does not copy that extension's code. The integration
+controller and this independent implementation use DINGspace's GPL-3.0-only license.
 
 ## .desktop files limitations
 

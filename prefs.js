@@ -23,12 +23,12 @@ import Adw from 'gi://Adw';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-export default class DingPreferences extends ExtensionPreferences {
+export default class DINGspacePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const mainAppControl = Gio.DBusActionGroup.get(
             Gio.DBus.session,
-            'com.rastersoft.ding',
-            '/com/rastersoft/ding'
+            'com.stevenjaycohen.dingspace',
+            '/com/stevenjaycohen/dingspace'
         );
         mainAppControl.activate_action('changeDesktopIconSettings', null);
 

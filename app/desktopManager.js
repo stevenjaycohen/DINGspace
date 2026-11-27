@@ -41,6 +41,7 @@ import * as FileItemMenu from './fileItemMenu.js';
 import * as AutoAr from './autoAr.js';
 import * as SignalManager from './signalManager.js';
 import * as DesktopMenu from './desktopMenu.js';
+import {OverviewBackground} from './overviewBackground.js';
 
 const Gettext = imports.gettext.domain('ding');
 
@@ -97,6 +98,10 @@ export var DesktopManager = class {
         this.thumbnailLoader = new Thumbnails.ThumbnailLoader(this, codePath);
         this._codePath = codePath;
         this._asDesktop = asDesktop;
+        this._overviewBackground = asDesktop ? new OverviewBackground(this._adwStyleManager) : null;
+        this.desktopOverviewActive = false;
+        // Secondary surfaces start unmapped until Shell supplies workspace state.
+        this.desktopWorkspaceActive = false;
         this._desktopList = desktopList;
         this._desktops = [];
         this._desktopFilesChanged = false;
@@ -114,6 +119,11 @@ export var DesktopManager = class {
         this.showLinkEmblem = Prefs.desktopSettings.get_boolean('show-link-emblem');
         this.darkText = Prefs.desktopSettings.get_boolean('dark-text-in-labels');
         this._settingsId = Prefs.desktopSettings.connect('changed', (obj, key) => {
+            // Shell handles these preferences; changing them must not rearrange icons.
+            if (key === 'maximize-windows-to-workspace' || key === 'overview-on-empty-workspace' ||
+                key === 'window-attention-system-bell' || key === 'start-on-desktop')
+                return;
+
             if (key === 'dark-text-in-labels') {
                 this.darkText = Prefs.desktopSettings.get_boolean('dark-text-in-labels');
                 this._updateDesktop().catch(e => {
@@ -242,6 +252,7 @@ export var DesktopManager = class {
             const signalAdd = GLibUnix.signal_add ?? GLibUnix.signal_add_full;
             this._sigtermID = signalAdd(GLib.PRIORITY_DEFAULT, 15, () => {
                 GLib.source_remove(this._sigtermID);
+                this._overviewBackground.destroy();
                 for (const desktop of this._desktops)
                     desktop.destroy();
 
@@ -287,24 +298,45 @@ export var DesktopManager = class {
         DBusUtils.extensionControl.connect('action-state-changed', (actionGroup, actionName, data) => {
             if (actionName === 'desktopGeometry')
                 this.updateGridWindows(data.recursiveUnpack());
+            else if (actionName === 'desktopWorkspaceActive')
+                this._setDesktopWorkspaceActive(data.get_boolean());
+            else if (actionName === 'desktopOverviewActive')
+                this._setDesktopOverviewActive(data.get_boolean());
         });
         DBusUtils.extensionControl.connect('action-added', (actionGroup, actionName) => {
             // this signal allows us to know when the action is available and we can read the initial value
             if (actionName === 'desktopGeometry') {
                 const data = DBusUtils.extensionControl.get_action_state('desktopGeometry');
                 this.updateGridWindows(data.recursiveUnpack());
+            } else if (actionName === 'desktopWorkspaceActive') {
+                this._setDesktopWorkspaceActive(actionGroup.get_action_state(actionName).get_boolean());
+            } else if (actionName === 'desktopOverviewActive') {
+                this._setDesktopOverviewActive(actionGroup.get_action_state(actionName).get_boolean());
             }
         });
         // This is required to trigger the 'action-added' signal
         DBusUtils.extensionControl.list_actions();
     }
 
+    _setDesktopWorkspaceActive(active) {
+        this.desktopWorkspaceActive = active;
+        for (const desktop of this._desktops)
+            desktop.setWorkspaceVisible(active);
+    }
+
+    _setDesktopOverviewActive(active) {
+        this.desktopOverviewActive = active;
+        for (const desktop of this._desktops)
+            desktop.setOverviewActive(active);
+    }
+
     updateGridWindows(newdesktoplist) {
+        const previousPrimaryIndex = this._primaryIndex;
         if ((newdesktoplist.length > 0) && ('primaryMonitor' in newdesktoplist[0])) {
             this._primaryIndex = newdesktoplist[0].primaryMonitor;
             console.log(`Primary screen is ${this._primaryIndex}`);
         }
-        if (newdesktoplist.length === this._desktopList.length) {
+        if (newdesktoplist.length === this._desktopList.length && this._primaryIndex === previousPrimaryIndex) {
             const gridschanged = [];
             for (let index = 0; index < newdesktoplist.length; index++) {
                 const area = newdesktoplist[index];
@@ -353,7 +385,8 @@ export var DesktopManager = class {
             let desktopName;
             if (this._asDesktop) {
                 // this name must match the one used in emulateX11WindowType
-                desktopName = `Desktop Icons ${desktop.monitorIndex + 1}`;
+                desktopName = desktop.monitorIndex === this._primaryIndex
+                    ? 'Desktop' : `Desktop Icons ${desktop.monitorIndex + 1}`;
             } else {
                 desktopName = `DING ${desktop.monitorIndex + 1}`;
             }

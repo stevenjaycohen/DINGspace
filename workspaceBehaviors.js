@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import GLib from 'gi://GLib';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
+
+import {MaximizeWorkspaceBehavior} from './maximizeWorkspace.js';
+import {WindowAttentionBell} from './windowAttentionBell.js';
+
+// Independent implementation of the behavior provided by fthx's
+// Overview on empty workspace (installed version 2).
+// https://github.com/fthx/overview-on-empty-workspace
+export class EmptyWorkspaceOverviewBehavior {
+    constructor() {
+        this._pendingId = 0;
+    }
+
+    enable() {
+        global.display.connectObject('window-left-monitor', () => this._queueOverview(), this);
+        global.workspace_manager.connectObject('active-workspace-changed', () => this._queueOverview(), this);
+    }
+
+    _queueOverview() {
+        if (this._pendingId)
+            GLib.source_remove(this._pendingId);
+
+        this._pendingId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._pendingId = 0;
+            const workspace = global.workspace_manager.get_active_workspace();
+            if (workspace && workspace.n_windows === 0 && !Main.overview.visible)
+                Main.overview.show();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    disable() {
+        global.display.disconnectObject(this);
+        global.workspace_manager.disconnectObject(this);
+        if (this._pendingId) {
+            GLib.source_remove(this._pendingId);
+            this._pendingId = 0;
+        }
+    }
+}
+
+export class WorkspaceBehaviors {
+    constructor(settings) {
+        this._settings = settings;
+        this._components = [
+            {
+                key: 'maximize-windows-to-workspace',
+                uuid: 'MaximizeWindowIntoNewWorkspace@kyleross.com',
+                behavior: new MaximizeWorkspaceBehavior(),
+                running: false,
+            },
+            {
+                key: 'overview-on-empty-workspace',
+                uuid: 'overview-on-empty-workspace@fthx',
+                behavior: new EmptyWorkspaceOverviewBehavior(),
+                running: false,
+            },
+            {
+                key: 'window-attention-system-bell',
+                uuid: 'windowIsReady_Remover@nunofarruca@gmail.com',
+                behavior: new WindowAttentionBell(),
+                running: false,
+            },
+        ];
+        this._settingsIds = [];
+    }
+
+    enable() {
+        for (const {key} of this._components)
+            this._settingsIds.push(this._settings.connect(`changed::${key}`, () => this._sync()));
+
+        Main.extensionManager.connectObject('extension-state-changed', (_manager, extension) => {
+            if (this._components.some(component => component.uuid === extension.uuid))
+                this._sync();
+        }, this);
+        this._sync();
+    }
+
+    _sync() {
+        for (const component of this._components) {
+            const standalone = Main.extensionManager.lookup(component.uuid);
+            const standaloneActive = standalone &&
+                [ExtensionState.ACTIVE, ExtensionState.ACTIVATING].includes(standalone.state);
+            const shouldRun = this._settings.get_boolean(component.key) && !standaloneActive;
+            if (shouldRun === component.running)
+                continue;
+
+            if (shouldRun)
+                component.behavior.enable();
+            else
+                component.behavior.disable();
+            component.running = shouldRun;
+            console.debug(`DINGspace: ${component.key} ${shouldRun ? 'enabled' : 'disabled'}`);
+        }
+    }
+
+    disable() {
+        for (const id of this._settingsIds)
+            this._settings.disconnect(id);
+        this._settingsIds = [];
+        Main.extensionManager.disconnectObject(this);
+        for (const component of this._components) {
+            if (component.running)
+                component.behavior.disable();
+            component.running = false;
+        }
+    }
+}

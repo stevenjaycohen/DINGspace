@@ -1,4 +1,4 @@
-project('ding',
+project('dingspace',
   version: '50',
   license: 'GPL3',
   meson_version: '>=1.1'
@@ -16,8 +16,18 @@ extension_name = get_option('extension_name')
 
 extensions_dir = join_paths(prefix, 'share', 'gnome-shell', 'extensions', extension_uuid)
 
+# Shell uses the GApplication ID to display Desktop in the native app switcher.
+install_data('com.stevenjaycohen.dingspace.desktop',
+  install_dir: join_paths(datadir, 'applications'))
+install_data('com.stevenjaycohen.dingspace.desktop',
+  install_dir: extensions_dir)
+
 install_data([
     'emulateX11WindowType.js',
+    'maximizeWorkspace.js',
+    'workspaceBehaviors.js',
+    'windowAttentionBell.js',
+    'overviewStyle.js',
     'extension.js',
     'metadata.json',
     'prefs.js',

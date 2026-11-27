@@ -40,7 +40,7 @@ Gio._promisify(fileProto, 'load_bytes_async');
  *
  */
 function printUsage() {
-    print('Desktop Icons NG');
+    print('DINGspace');
     print('Usage:');
     print('  -h                      : show this help');
     print('  -E                      : run as desktop (with transparent window, reading data from the extension...)');
@@ -176,6 +176,7 @@ function parseCommandLine(argv) {
 }
 
 parseCommandLine(ARGV);
+GLib.set_application_name('Desktop');
 
 // this allows to import files from the current folder
 
@@ -209,7 +210,7 @@ var dbusManager = null;
 
 // Use different AppIDs to allow to test it from a command line while the main desktop is also running from the extension
 const dingApp = new Adw.Application({
-    application_id: asDesktop ? 'com.rastersoft.ding' : 'com.rastersoft.dingtest',
+    application_id: asDesktop ? 'com.stevenjaycohen.dingspace' : 'com.stevenjaycohen.dingspace.test',
     flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | Gio.ApplicationFlags.REPLACE,
 });
 

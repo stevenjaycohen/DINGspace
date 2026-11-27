@@ -1,7 +1,9 @@
 {
-    "description": "Adds icons to the desktop. Fork of the original Desktop Icons extension, with several enhancements .",
-    "name": "Desktop Icons NG (DING)",
-    "shell-version": ["50", "51"],
-    "uuid": "ding@rastersoft.com",
-    "url": "https://gitlab.com/rastersoft/desktop-icons-ng"
+    "description": "A spatial Desktop on the first GNOME workspace, based on Desktop Icons NG (DING).",
+    "name": "DINGspace",
+    "shell-version": [
+        "51"
+    ],
+    "uuid": "dingspace@stevenjaycohen.com",
+    "url": "https://github.com/stevenjaycohen/DINGspace"
 }

@@ -9,14 +9,17 @@ schemadir = os.path.join(prefix, 'share', 'glib-2.0', 'schemas')
 
 extension_uuid = sys.argv[1]
 extension_name = sys.argv[2]
+extension_schemadir = os.path.join(prefix, 'share', 'gnome-shell', 'extensions',
+                                 extension_uuid, 'schemas')
+subprocess.run(['glib-compile-schemas', extension_schemadir], check=True)
 
 
-if (extension_uuid != 'ding@rastersoft.com') or (extension_name != 'Desktop Icons NG (DING)'):
+if (extension_uuid != 'dingspace@stevenjaycohen.com') or (extension_name != 'DINGspace'):
     metadata_path = os.path.join(prefix, 'share/gnome-shell/extensions', extension_uuid, 'metadata.json')
     with open(metadata_path, "r") as metadata_file:
         metadata_contents = metadata_file.read()
-    metadata_contents = metadata_contents.replace('"ding@rastersoft.com"', f'"{extension_uuid}"')
-    metadata_contents = metadata_contents.replace('"Desktop Icons NG (DING)"', f'"{extension_name}"')
+    metadata_contents = metadata_contents.replace('"dingspace@stevenjaycohen.com"', f'"{extension_uuid}"')
+    metadata_contents = metadata_contents.replace('"DINGspace"', f'"{extension_name}"')
     with open(metadata_path, "w") as metadata_file:
         metadata_file.write(metadata_contents)
 
