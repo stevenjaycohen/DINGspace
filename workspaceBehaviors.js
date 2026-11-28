@@ -1,11 +1,62 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
 import {MaximizeWorkspaceBehavior} from './maximizeWorkspace.js';
 import {WindowAttentionBell} from './windowAttentionBell.js';
+
+export class FilesWorkspaceBehavior {
+    constructor() {
+        this._windows = new Set();
+    }
+
+    _isBrowser(window) {
+        return window.get_window_type() === Meta.WindowType.NORMAL &&
+            !window.skip_taskbar && !window.get_transient_for() &&
+            (window.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
+             window.get_wm_class?.() === 'org.gnome.Nautilus');
+    }
+
+    _track(window) {
+        this._windows.add(window);
+        window.connectObject('unmanaged', () => {
+            this._windows.delete(window);
+            window.disconnectObject(this);
+        }, this);
+    }
+
+    enable() {
+        // Existing browser windows, including minimized ones, keep their placement.
+        for (const actor of global.get_window_actors()) {
+            const window = actor.get_meta_window();
+            if (this._isBrowser(window))
+                this._track(window);
+        }
+        global.window_manager.connectObject('map', (_manager, actor) => {
+            const window = actor.meta_window;
+            if (!this._isBrowser(window) || this._windows.has(window))
+                return;
+            const first = this._windows.size === 0;
+            this._track(window);
+            if (first) {
+                window.change_workspace(global.workspace_manager.get_workspace_by_index(0));
+                // Specify the workspace explicitly for secondary-monitor windows,
+                // which may be sticky under GNOME's monitor configuration.
+                Main.activateWindow(window, undefined, 0);
+            }
+        }, this);
+    }
+
+    disable() {
+        global.window_manager.disconnectObject(this);
+        for (const window of this._windows)
+            window.disconnectObject(this);
+        this._windows.clear();
+    }
+}
 
 // Independent implementation of the behavior provided by fthx's
 // Overview on empty workspace (installed version 2).

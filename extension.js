@@ -28,7 +28,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import * as EmulateX11 from './emulateX11WindowType.js';
 import * as VisibleArea from './visibleArea.js';
-import {WorkspaceBehaviors} from './workspaceBehaviors.js';
+import {FilesWorkspaceBehavior, WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
 import {DesktopEntryRegistration} from './desktopEntryRegistration.js';
 import {DesktopDock} from './desktopDock.js';
@@ -73,6 +73,10 @@ export default class DINGspace extends Extension {
     }
 
     disable() {
+        if (this.data.filesWorkspace) {
+            this.data.filesWorkspace.disable();
+            this.data.filesWorkspace = null;
+        }
         if (this.data.desktopDock) {
             this.data.desktopDock.disable();
             this.data.desktopDock = null;
@@ -159,6 +163,8 @@ export default class DINGspace extends Extension {
         this.data.desktopEntryRegistration.enable();
 
         this.data.x11Manager.enable();
+        this.data.filesWorkspace = new FilesWorkspaceBehavior();
+        this.data.filesWorkspace.enable();
         this.data.desktopDock = new DesktopDock();
         this.data.desktopDock.enable();
         this.data.overviewStyle = new OverviewStyle(active => {

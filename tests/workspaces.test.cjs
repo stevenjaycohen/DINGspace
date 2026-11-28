@@ -359,7 +359,7 @@ test('extension enable reaches startup handling without the removed Meta global 
         'resource:///org/gnome/shell/ui/main.js': {layoutManager},
         './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
         './visibleArea.js': {VisibleArea: class {}},
-        './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
+        './workspaceBehaviors.js': {WorkspaceBehaviors: class {}, FilesWorkspaceBehavior: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
         './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
         './desktopDock.js': {DesktopDock: class {}},
@@ -374,15 +374,20 @@ test('extension enable reaches startup handling without the removed Meta global 
     assert.equal(starts, 1);
 });
 
-async function behaviorsFixture(activeIndex = 0) {
+async function behaviorsFixture(activeIndex = 0, primaryOnly = true) {
     const f = await fixture(activeIndex);
+    f.Main.activateWindow = (window, _time, workspaceIndex) => {
+        f.manager.active = workspaceIndex === undefined ? window.workspace : f.workspaces[workspaceIndex];
+        window.focused = true;
+    };
     const {MaximizeWorkspaceBehavior} = await f.load('maximizeWorkspace.js', {
         'gi://Meta': {default: f.Meta},
-        'gi://Gio': {default: {Settings: class { get_boolean() { return true; } }}},
+        'gi://Gio': {default: {Settings: class { get_boolean() { return primaryOnly; } }}},
         'resource:///org/gnome/shell/ui/main.js': f.Main,
     });
     const behaviors = await f.load('workspaceBehaviors.js', {
         'gi://GLib': {default: f.GLib},
+        'gi://Meta': {default: f.Meta},
         'resource:///org/gnome/shell/ui/main.js': f.Main,
         'resource:///org/gnome/shell/misc/extensionUtils.js': {ExtensionState: {ACTIVE: 1, ACTIVATING: 8, INACTIVE: 2}},
         './maximizeWorkspace.js': {MaximizeWorkspaceBehavior},
@@ -396,6 +401,85 @@ async function behaviorsFixture(activeIndex = 0) {
     });
     return {...f, ...behaviors, MaximizeWorkspaceBehavior, settings};
 }
+
+test('first Files window opens on Desktop; remapping and additional windows stay put', async () => {
+    const f = await behaviorsFixture(2);
+    const behavior = new f.FilesWorkspaceBehavior();
+    behavior.enable();
+    assert.equal(f.actors.length, 0, 'enabling must not launch Files');
+    const files = new f.Window('Home', false, false);
+    files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: files});
+    assert.equal(files.workspace, f.workspaces[0]);
+    assert.equal(f.manager.active, f.workspaces[0]);
+    files.change_workspace(f.workspaces[2]);
+    f.manager.active = f.workspaces[2];
+    f.windowManager.emit('map', {meta_window: files});
+    assert.equal(files.workspace, f.workspaces[2], 'remapping does not undo a manual move');
+    const second = new f.Window('Documents', false, false);
+    second.get_wm_class = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: second});
+    assert.equal(second.workspace, f.workspaces[2]);
+    files.emit('unmanaged');
+    second.emit('unmanaged');
+    const reopened = new f.Window('Downloads', false, false);
+    reopened.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: reopened});
+    assert.equal(reopened.workspace, f.workspaces[0], 'closing all browsers resets first-window placement');
+    behavior.disable();
+    assert.equal(reopened.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 0);
+});
+
+test('existing minimized Files windows prevent first-window placement and are never moved', async () => {
+    const f = await behaviorsFixture(2);
+    const existing = new f.Window('Home', false, false);
+    existing.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    existing.minimized = true;
+    const behavior = new f.FilesWorkspaceBehavior();
+    behavior.enable();
+    const next = new f.Window('Documents', false, false);
+    next.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: next});
+    assert.equal(existing.workspace, f.workspaces[2]);
+    assert.equal(existing.minimized, true);
+    assert.equal(next.workspace, f.workspaces[2]);
+    behavior.disable();
+    assert.equal(existing.signals.size, 0);
+    assert.equal(next.signals.size, 0);
+});
+
+test('Files placement ignores other apps, dialogs and hidden helper windows', async () => {
+    const f = await behaviorsFixture(2);
+    const behavior = new f.FilesWorkspaceBehavior();
+    behavior.enable();
+    const ordinary = new f.Window('Files', false, false);
+    const dialog = new f.Window('Properties', false, false);
+    dialog.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    dialog.transient = ordinary;
+    const helper = new f.Window('Copying', false, false);
+    helper.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    helper.skip_taskbar = true;
+    for (const window of [ordinary, dialog, helper]) {
+        f.windowManager.emit('map', {meta_window: window});
+        assert.equal(window.workspace, f.workspaces[2]);
+    }
+    assert.equal(behavior._windows.size, 0);
+    assert.equal(f.manager.active, f.workspaces[2]);
+    behavior.disable();
+});
+
+test('first Files window activates Desktop even on an implicitly sticky secondary monitor', async () => {
+    const f = await behaviorsFixture(2);
+    const behavior = new f.FilesWorkspaceBehavior();
+    behavior.enable();
+    const files = new f.Window('Home', true, false);
+    files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: files});
+    assert.equal(f.manager.active, f.workspaces[0]);
+    assert.equal(files.get_monitor(), 1, 'preserve GNOME monitor placement');
+    behavior.disable();
+});
 
 test('workspace behavior preferences toggle independently and clean up on disable/re-enable', async () => {
     const f = await behaviorsFixture();
@@ -471,6 +555,107 @@ test('empty workspace overview is deferred, coalesced, and never shown over occu
     behavior.disable();
     f.flush();
     assert.equal(f.Main.overview.shown, 1, 'turning off cancels pending Overview');
+});
+
+test('Files stays put through maximization, fullscreen, restore, startup and unminimize', async () => {
+    for (const index of [0, 1]) {
+        for (const identity of ['get_gtk_application_id', 'get_wm_class']) {
+            const f = await behaviorsFixture(index);
+            f.add(new f.Window());
+            const files = new f.Window('A folder', false, false);
+            files[identity] = () => 'org.gnome.Nautilus';
+            const original = files.workspace;
+            const behavior = new f.MaximizeWorkspaceBehavior();
+            behavior.enable();
+            files.maximized = 3;
+            f.windowManager.emit('map', {meta_window: files});
+            assert.equal(Object.keys(behavior._windowidsPendingStartup).length, 0);
+            f.flush();
+            f.windowManager.emit('map', {meta_window: files});
+            f.windowManager.emit('unminimize', {meta_window: files});
+            for (const change of Object.values(f.Meta.SizeChange)) {
+                f.windowManager.emit('size-change', {meta_window: files}, change, {});
+                f.windowManager.emit('size-changed', {meta_window: files});
+            }
+            behavior.placeOnWorkspace(files);
+            assert.equal(f.timers.size, 0);
+            assert.equal(files.workspace, original);
+            assert.equal(f.manager.reorders, 0);
+            assert.equal(Object.keys(behavior._windowidsMaximized).length, 0);
+            behavior.disable();
+        }
+    }
+});
+
+test('other applications separate and restore without moving Files or its workspace', async () => {
+    for (const [primaryOnly, activeIndex] of [[true, 0], [false, 0], [true, 1], [false, 1]]) {
+        const f = await behaviorsFixture(activeIndex, primaryOnly);
+        const desktop = f.add(new f.Window());
+        const files = new f.Window('Files', false, false);
+        files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+        const original = files.workspace;
+        const application = new f.Window('Editor', false, false);
+        const behavior = new f.MaximizeWorkspaceBehavior();
+        behavior.enable();
+        f.flush();
+        behavior.placeOnWorkspace(application);
+        assert.notEqual(application.workspace, original);
+        assert.equal(f.manager.active, application.workspace);
+        assert.equal(files.workspace, original);
+        assert.equal(desktop.workspace.index(), 0);
+        assert.equal(original.index(), activeIndex);
+        behavior.backto(application);
+        assert.equal(application.workspace, original);
+        assert.equal(f.manager.active, original);
+        assert.equal(files.workspace, original);
+        assert.equal(f.manager.reorders, 0);
+        behavior.disable();
+    }
+});
+
+test('regrouping an application leaves Files opened after separation on its workspace', async () => {
+    for (const primaryOnly of [true, false]) {
+        const f = await behaviorsFixture(0, primaryOnly);
+        const desktop = f.add(new f.Window());
+        const application = new f.Window('Editor', false, false);
+        const behavior = new f.MaximizeWorkspaceBehavior();
+        behavior.enable();
+        f.flush();
+        behavior.placeOnWorkspace(application);
+        const reorders = f.manager.reorders;
+        const files = new f.Window('Files', false, false);
+        files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+        files.workspace = desktop.workspace;
+        const original = files.workspace;
+        behavior.backto(application);
+        assert.equal(files.workspace, original);
+        assert.equal(application.workspace, original);
+        assert.equal(f.manager.reorders, reorders);
+        behavior.disable();
+    }
+});
+
+test('directly separated windows stay minimized and are not moved after destruction', async () => {
+    const f = await behaviorsFixture();
+    f.add(new f.Window());
+    const files = new f.Window('Files', false, false);
+    files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    const application = new f.Window('Editor', false, false);
+    const behavior = new f.MaximizeWorkspaceBehavior();
+    behavior.enable();
+    f.flush();
+    behavior.placeOnWorkspace(application);
+    application.focused = false;
+    application.minimized = true;
+    f.windowManager.emit('minimize', {meta_window: application});
+    assert.equal(application.minimized, true);
+    assert.equal(application.focused, false);
+    application.minimized = false;
+    behavior.placeOnWorkspace(application);
+    application.change_workspace_by_index = () => assert.fail('cannot move a destroyed window');
+    f.windowManager.emit('destroy', {meta_window: application});
+    assert.equal(Object.keys(behavior._windowidsMaximized).length, 0);
+    behavior.disable();
 });
 
 test('fullscreen application separates from Desktop and regroups on restore', async () => {
@@ -796,7 +981,7 @@ async function startupFixture(on) {
         'resource:///org/gnome/shell/ui/main.js': f.Main,
         './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
         './visibleArea.js': {VisibleArea: class {}},
-        './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
+        './workspaceBehaviors.js': {WorkspaceBehaviors: class {}, FilesWorkspaceBehavior: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
         './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
         './desktopDock.js': {DesktopDock: class {}},
