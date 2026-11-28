@@ -23,7 +23,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 // https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace
 // This integrated copy is maintained by DINGspace; preserve the GPL notice above.
 export class MaximizeWorkspaceBehavior {
-    constructor() {
+    constructor(settings = null) {
+        this._desktopSettings = settings;
         this._resetState();
     }
 
@@ -37,8 +38,9 @@ export class MaximizeWorkspaceBehavior {
     }
 
     _isFilesWindow(win) {
-        return win.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
-            win.get_wm_class?.() === 'org.gnome.Nautilus';
+        return (this._desktopSettings?.get_boolean('keep-files-on-workspace') ?? true) &&
+            (win.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
+             win.get_wm_class?.() === 'org.gnome.Nautilus');
     }
 
     _moveWindow(win, index) {
@@ -190,8 +192,12 @@ export class MaximizeWorkspaceBehavior {
 
     // back to last workspace
     backto(win, destroyed = false) {
-        if (!this._startupComplete || this._isFilesWindow(win))
+        if (!this._startupComplete)
             return;
+        if (this._isFilesWindow(win)) {
+            delete this._windowidsMaximized[win.get_id()];
+            return;
+        }
 
         // Idea: don't move the coresponding window to an other workspace (it may be not fully active yet)
         // Reorder the workspaces and move all other window

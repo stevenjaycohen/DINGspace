@@ -28,10 +28,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import * as EmulateX11 from './emulateX11WindowType.js';
 import * as VisibleArea from './visibleArea.js';
-import {FilesWorkspaceBehavior, WorkspaceBehaviors} from './workspaceBehaviors.js';
+import {WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
 import {DesktopEntryRegistration} from './desktopEntryRegistration.js';
-import {DesktopDock} from './desktopDock.js';
 
 export default class DINGspace extends Extension {
     constructor(metadata) {
@@ -73,14 +72,6 @@ export default class DINGspace extends Extension {
     }
 
     disable() {
-        if (this.data.filesWorkspace) {
-            this.data.filesWorkspace.disable();
-            this.data.filesWorkspace = null;
-        }
-        if (this.data.desktopDock) {
-            this.data.desktopDock.disable();
-            this.data.desktopDock = null;
-        }
         if (this.data.overviewStyle) {
             this.data.overviewStyle.disable();
             this.data.overviewStyle = null;
@@ -163,19 +154,17 @@ export default class DINGspace extends Extension {
         this.data.desktopEntryRegistration.enable();
 
         this.data.x11Manager.enable();
-        this.data.filesWorkspace = new FilesWorkspaceBehavior();
-        this.data.filesWorkspace.enable();
-        this.data.desktopDock = new DesktopDock();
-        this.data.desktopDock.enable();
+        this.data.settings = this.getSettings('org.gnome.shell.extensions.dingspace');
+        this.data.startupViewPending = true;
         this.data.overviewStyle = new OverviewStyle(active => {
             if (this.data.actionGroup)
                 this.data.actionGroup.change_action_state('desktopOverviewActive', new GLib.Variant('b', active));
-        });
+        }, () => this.data.startupViewPending &&
+            this.data.settings?.get_boolean('start-on-desktop') &&
+            this.data.settings?.get_double('desktop-fade-duration') > 0);
         this.data.overviewStyle.enable();
-        this.data.settings = this.getSettings('org.gnome.shell.extensions.dingspace');
-        this.data.workspaceBehaviors = new WorkspaceBehaviors(this.data.settings);
+        this.data.workspaceBehaviors = new WorkspaceBehaviors(this.data.settings, () => this.data.startupViewPending);
         this.data.workspaceBehaviors.enable();
-        this.data.startupViewPending = true;
         global.window_manager.connectObject('map', (_manager, actor) => this._applyStartupView(actor.meta_window), this);
         global.workspace_manager.connectObject(
             'active-workspace-changed', () => this.updateDesktopWorkspaceState(),

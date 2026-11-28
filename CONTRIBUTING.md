@@ -31,6 +31,22 @@ A small GNOME 51 dash adapter hides only Desktop's running dock icon while retai
 Alt-Tab entry and Overview preview. It leaves application identities unchanged and restores
 icon visibility when disabled.
 
+The optional desktop fade uses Shell's per-actor `skipNextEffect()` before the owned
+desktop surface maps, then animates only its opacity. It does not override Shell methods,
+change global animation settings, or start the GTK process before Shell's existing
+`startup-complete` readiness point. The new Files and dock preferences default to
+on. The fade duration defaults to 2.5 seconds, ranges from 0 (off) to 5 seconds, and is
+adjustable in 0.1-second steps. The fade waits for the GTK title to identify the surface and, when starting on Desktop,
+for the initial Overview exit to finish. Preferences use two columns with scrolling as a
+fallback for small displays.
+
+Temporary `DINGspace fade:` journal messages record owned surface preparation, resize,
+map, Overview waiting, and fade events, including opacity and scale. They diagnose why
+an animation might precede the fade. Startup also hides the owned native Overview previews until Overview
+has completely closed, then restores them for normal Overview use. This addresses the
+separate clone animation, which has been confirmed in a login test. These diagnostics do
+not trace other applications or individual frames.
+
 ## Build and test locally
 
 Install the project's build dependencies, including Meson, Ninja, and gettext tools. Then run:

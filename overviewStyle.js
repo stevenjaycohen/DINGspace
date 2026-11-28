@@ -4,11 +4,14 @@ import {WindowPreview} from 'resource:///org/gnome/shell/ui/windowPreview.js';
 
 // GTK paints its own background; style the existing native preview for its shadow.
 export class OverviewStyle {
-    constructor(onChanged) {
+    constructor(onChanged, hideStartupPreview = () => false) {
         this._onChanged = onChanged;
+        this._hideStartupPreview = hideStartupPreview;
         this._active = false;
         this._actors = new Set();
         this._styles = new Map();
+        this._hiddenPreviews = new Map();
+        this._previewOwner = {};
     }
 
     get active() {
@@ -16,10 +19,15 @@ export class OverviewStyle {
     }
 
     enable() {
+        this._suppressStartupPreviews = this._hideStartupPreview();
         Main.overview.connectObject(
             'showing', () => this._setActive(true),
             'hiding', () => this._setActive(false),
-            'hidden', () => this._setActive(false), this);
+            'hidden', () => {
+                this._setActive(false);
+                this._restorePreviews();
+                this._suppressStartupPreviews = false;
+            }, this);
         this._setActive(Main.overview.visible);
     }
 
@@ -50,6 +58,11 @@ export class OverviewStyle {
             'child-removed', (_parent, child) => this._unwatchTree(child),
             'destroy', () => this._unwatchTree(actor), this);
         if (actor instanceof WindowPreview && actor.metaWindow?.customJS_ding?._desktopConfigured) {
+            if (this._suppressStartupPreviews && !this._hiddenPreviews.has(actor)) {
+                this._hiddenPreviews.set(actor, actor.opacity);
+                actor.opacity = 0;
+                actor.connectObject('destroy', () => this._hiddenPreviews.delete(actor), this._previewOwner);
+            }
             const original = actor.get_style();
             const shadow = (original ? `${original}; ` : '') +
                 'border-radius: 12px; box-shadow: 0 4px 16px 2px rgba(0,0,0,0.45);';
@@ -78,8 +91,17 @@ export class OverviewStyle {
             actor.set_style(record.original);
     }
 
+    _restorePreviews() {
+        for (const [actor, opacity] of this._hiddenPreviews) {
+            actor.disconnectObject(this._previewOwner);
+            actor.opacity = opacity;
+        }
+        this._hiddenPreviews.clear();
+    }
+
     disable() {
         Main.overview.disconnectObject(this);
         this._setActive(false);
+        this._restorePreviews();
     }
 }

@@ -63,42 +63,57 @@ export function getSchema(path, schema) {
  */
 export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings) {
     const frame = new Gtk.Box({
-        orientation: Gtk.Orientation.VERTICAL,
-        spacing: 10,
+        orientation: Gtk.Orientation.HORIZONTAL,
+        spacing: 24,
         margin_top: 10,
         margin_bottom: 10,
         margin_start: 10,
         margin_end: 10,
     });
-    if (!frame.add)
-        frame.add = frame.append;
+    const workspaces = new Gtk.Box({
+        orientation: Gtk.Orientation.VERTICAL, spacing: 10, valign: Gtk.Align.START,
+    });
+    const icons = new Gtk.Box({
+        orientation: Gtk.Orientation.VERTICAL, spacing: 10, valign: Gtk.Align.START,
+    });
+    workspaces.add = workspaces.append;
+    icons.add = icons.append;
+    frame.append(workspaces);
+    frame.append(icons);
+    workspaces.add(new Gtk.Label({label: _('Desktop and workspaces'), xalign: 0, css_classes: ['heading']}));
+    icons.add(new Gtk.Label({label: _('Desktop icons and Files'), xalign: 0, css_classes: ['heading']}));
 
-    frame.add(buildSwitcher(desktopSettings, 'start-on-desktop', _('Start on Desktop')));
-    frame.add(new Gtk.Label({
+    workspaces.add(buildSwitcher(desktopSettings, 'start-on-desktop', _('Start on Desktop')));
+    workspaces.add(new Gtk.Label({
         label: _('When off, start in Overview. Applies at the next login or extension enable.'),
         xalign: 0,
         wrap: true,
         max_width_chars: 60,
         css_classes: ['dim-label'],
     }));
-    frame.add(buildSwitcher(desktopSettings, 'maximize-windows-to-workspace', _('Move maximized and fullscreen windows to workspaces')));
-    frame.add(buildSwitcher(desktopSettings, 'overview-on-empty-workspace', _('Show Overview on empty workspaces')));
-    frame.add(buildSwitcher(desktopSettings, 'window-attention-system-bell', _('Use system bell for “Window is ready” alerts')));
-    frame.add(new Gtk.Label({
+    workspaces.add(buildSwitcher(desktopSettings, 'hide-desktop-from-dock', _('Hide Desktop from the dock')));
+    workspaces.add(buildDesktopFadeSlider(desktopSettings));
+    workspaces.add(buildSwitcher(desktopSettings, 'open-files-on-desktop', _('Open Files on Desktop')));
+    workspaces.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
+    workspaces.add(buildSwitcher(desktopSettings, 'keep-files-on-workspace', _('Keep Files on its current workspace')));
+    workspaces.add(buildSwitcher(desktopSettings, 'overview-on-empty-workspace', _('Show Overview on empty workspaces')));
+    workspaces.add(buildSwitcher(desktopSettings, 'maximize-windows-to-workspace', _('Move maximized and fullscreen windows to workspaces')));
+    workspaces.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
+    workspaces.add(buildSwitcher(desktopSettings, 'window-attention-system-bell', _('Use system bell for “Window is ready” alerts')));
+    workspaces.add(new Gtk.Label({
         label: _('Play the system bell instead of showing a banner. Keep the notification in the notification list.'),
         xalign: 0,
         wrap: true,
         max_width_chars: 60,
         css_classes: ['dim-label'],
     }));
-    frame.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
 
-    frame.add(buildSelector(desktopSettings, 'icon-size', _('Size for the desktop icons'), {'tiny': _('Tiny'), 'small': _('Small'), 'standard': _('Standard'), 'large': _('Large')}));
-    frame.add(buildSwitcher(desktopSettings, 'show-home', _('Show the personal folder in the desktop')));
-    frame.add(buildSwitcher(desktopSettings, 'show-trash', _('Show the trash icon in the desktop')));
-    frame.add(buildSwitcher(desktopSettings, 'show-volumes', _('Show external drives in the desktop')));
-    frame.add(buildSwitcher(desktopSettings, 'show-network-volumes', _('Show network drives in the desktop')));
-    frame.add(buildSelector(desktopSettings,
+    icons.add(buildSelector(desktopSettings, 'icon-size', _('Size for the desktop icons'), {'tiny': _('Tiny'), 'small': _('Small'), 'standard': _('Standard'), 'large': _('Large')}));
+    icons.add(buildSwitcher(desktopSettings, 'show-home', _('Show the personal folder in the desktop')));
+    icons.add(buildSwitcher(desktopSettings, 'show-trash', _('Show the trash icon in the desktop')));
+    icons.add(buildSwitcher(desktopSettings, 'show-volumes', _('Show external drives in the desktop')));
+    icons.add(buildSwitcher(desktopSettings, 'show-network-volumes', _('Show network drives in the desktop')));
+    icons.add(buildSelector(desktopSettings,
         'start-corner',
         _('New icons alignment'),
         {
@@ -107,14 +122,14 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
             'bottom-left': _('Bottom-left corner'),
             'bottom-right': _('Bottom-right corner'),
         }));
-    frame.add(buildSwitcher(desktopSettings, 'add-volumes-opposite', _('Add new drives to the opposite side of the screen')));
-    frame.add(buildSwitcher(desktopSettings, 'show-drop-place', _("Highlight the drop place during Drag'n'Drop")));
+    icons.add(buildSwitcher(desktopSettings, 'add-volumes-opposite', _('Add new drives to the opposite side of the screen')));
+    icons.add(buildSwitcher(desktopSettings, 'show-drop-place', _("Highlight the drop place during Drag'n'Drop")));
 
-    frame.add(buildSwitcher(desktopSettings, 'show-link-emblem', _('Add an emblem to soft links')));
+    icons.add(buildSwitcher(desktopSettings, 'show-link-emblem', _('Add an emblem to soft links')));
 
-    frame.add(buildSwitcher(desktopSettings, 'dark-text-in-labels', _('Use dark text in icon labels')));
+    icons.add(buildSwitcher(desktopSettings, 'dark-text-in-labels', _('Use dark text in icon labels')));
 
-    frame.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
+    icons.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
 
 
     // Nautilus options
@@ -136,7 +151,7 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
     else
         nautilusFrame.set_child(nautilusBox);
 
-    frame.add(nautilusFrame);
+    icons.add(nautilusFrame);
 
     if (!nautilusBox.add)
         nautilusBox.add = nautilusBox.append;
@@ -163,6 +178,32 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
             'always': _('Always'),
         }));
     return frame;
+}
+
+/**
+ *
+ * @param {Gio.Settings} settings
+ */
+export function buildDesktopFadeSlider(settings) {
+    const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4});
+    const label = new Gtk.Label({label: _('Desktop fade (seconds)'), xalign: 0});
+    const adjustment = new Gtk.Adjustment({lower: 0, upper: 5, step_increment: 0.1, page_increment: 0.5});
+    const slider = new Gtk.Scale({
+        orientation: Gtk.Orientation.HORIZONTAL, adjustment,
+        digits: 1, round_digits: 1, draw_value: true, hexpand: true,
+        tooltip_text: _('Set to 0 to turn the fade off.'),
+    });
+    slider.add_mark(0, Gtk.PositionType.BOTTOM, null);
+    slider.add_mark(5, Gtk.PositionType.BOTTOM, null);
+    const endpoints = new Gtk.Box({orientation: Gtk.Orientation.HORIZONTAL});
+    endpoints.append(new Gtk.Label({label: _('Off'), xalign: 0, css_classes: ['dim-label']}));
+    endpoints.append(new Gtk.Label({label: _('5 secs'), xalign: 1, hexpand: true, css_classes: ['dim-label']}));
+    label.set_mnemonic_widget(slider);
+    settings.bind('desktop-fade-duration', adjustment, 'value', Gio.SettingsBindFlags.DEFAULT);
+    box.append(label);
+    box.append(slider);
+    box.append(endpoints);
+    return box;
 }
 
 /**

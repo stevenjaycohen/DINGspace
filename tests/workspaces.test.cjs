@@ -41,6 +41,7 @@ async function fixture(activeIndex = 1) {
     });
     const display = new Signals();
     const windowManager = new Signals();
+    const windowGroup = new Signals();
     const actors = [];
     const timers = new Map();
     let timerId = 0;
@@ -67,7 +68,7 @@ async function fixture(activeIndex = 1) {
         wm: {keepWorkspaceAlive: (workspace, duration) => held.push({workspace, duration})},
     };
     const context = vm.createContext({
-        console, global: {workspace_manager: manager, display, window_manager: windowManager,
+        console, global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup,
             get_window_actors: () => [...actors], get_current_time: () => 123},
         setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
         clearTimeout: id => GLib.source_remove(id),
@@ -131,6 +132,7 @@ async function fixture(activeIndex = 1) {
         get maximized_vertically() { return Boolean(this.maximized & 2); }
         get_monitor() { return this.secondary ? 1 : 0; }
         get_display() { return display; }
+        get_compositor_private() { return actors.find(actor => actor.get_meta_window() === this); }
         get_transient_for() { return this.transient || null; }
         has_focus() { return Boolean(this.focused); }
         is_skip_taskbar() { return this.skip_taskbar; }
@@ -173,7 +175,7 @@ async function fixture(activeIndex = 1) {
         move_frame(_user, x, y) { this.position = [x, y]; }
     }
     return {emulator, workspaces, manager, display, actors, timers, held, Window, load,
-        windowManager, Meta, GLib, Main,
+        windowManager, windowGroup, Meta, GLib, Main,
         add(window) { display.emit('window-created', window); return window; },
         switchTo(index) { manager.active = workspaces[index]; manager.emit('active-workspace-changed'); },
         flush() {
@@ -392,12 +394,17 @@ async function behaviorsFixture(activeIndex = 0, primaryOnly = true) {
         'resource:///org/gnome/shell/misc/extensionUtils.js': {ExtensionState: {ACTIVE: 1, ACTIVATING: 8, INACTIVE: 2}},
         './maximizeWorkspace.js': {MaximizeWorkspaceBehavior},
         './windowAttentionBell.js': {WindowAttentionBell: class { enable() {} disable() {} }},
+        './desktopDock.js': {DesktopDock: class { enable() {} disable() {} }},
+        './desktopFade.js': {DesktopFade: class { enable() {} disable() {} }},
     });
     const settings = Object.assign(new Signals(), {
         values: {'maximize-windows-to-workspace': true, 'overview-on-empty-workspace': true,
-            'window-attention-system-bell': false},
+            'window-attention-system-bell': false, 'keep-files-on-workspace': true,
+            'open-files-on-desktop': false, 'hide-desktop-from-dock': false, 'desktop-fade-duration': 0},
         get_boolean(key) { return this.values[key]; },
         set_boolean(key, value) { this.values[key] = value; this.emit(`changed::${key}`, key); },
+        get_double(key) { return this.values[key]; },
+        set_double(key, value) { this.values[key] = value; this.emit(`changed::${key}`, key); },
     });
     return {...f, ...behaviors, MaximizeWorkspaceBehavior, settings};
 }
@@ -479,6 +486,77 @@ test('first Files window activates Desktop even on an implicitly sticky secondar
     assert.equal(f.manager.active, f.workspaces[0]);
     assert.equal(files.get_monitor(), 1, 'preserve GNOME monitor placement');
     behavior.disable();
+});
+
+test('Open Files on Desktop toggles live without moving existing browser windows', async () => {
+    const f = await behaviorsFixture(2);
+    const controller = new f.WorkspaceBehaviors(f.settings);
+    controller.enable();
+    f.flush();
+    const existing = new f.Window('Home', false, false);
+    existing.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: existing});
+    assert.equal(existing.workspace, f.workspaces[2]);
+    f.settings.set_boolean('open-files-on-desktop', true);
+    f.windowManager.emit('map', {meta_window: existing});
+    assert.equal(existing.workspace, f.workspaces[2]);
+    existing.emit('unmanaged');
+    const files = new f.Window('Home', false, false);
+    files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: files});
+    assert.equal(files.workspace, f.workspaces[0]);
+    f.settings.set_boolean('open-files-on-desktop', false);
+    f.manager.active = f.workspaces[2];
+    const other = new f.Window('Home', false, false);
+    other.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: other});
+    assert.equal(other.workspace, f.workspaces[2]);
+    controller.disable();
+    assert.equal(f.windowManager.signals.size, 0);
+});
+
+test('Keep Files on its workspace toggles live without undoing existing placements', async () => {
+    const f = await behaviorsFixture();
+    f.add(new f.Window());
+    const files = new f.Window('Home', false, false);
+    files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    const behavior = new f.MaximizeWorkspaceBehavior(f.settings);
+    behavior.enable();
+    f.flush();
+    const original = files.workspace;
+    behavior.placeOnWorkspace(files);
+    assert.equal(files.workspace, original);
+    f.settings.set_boolean('keep-files-on-workspace', false);
+    behavior.placeOnWorkspace(files);
+    assert.equal(files.workspace.index(), 1);
+    f.settings.set_boolean('keep-files-on-workspace', true);
+    const current = files.workspace;
+    behavior.backto(files);
+    assert.equal(files.workspace, current);
+    assert.equal(Object.keys(behavior._windowidsMaximized).length, 0);
+    behavior.disable();
+});
+
+test('dock and fade preferences start and stop independently', async () => {
+    const f = await behaviorsFixture();
+    const controller = new f.WorkspaceBehaviors(f.settings);
+    controller.enable();
+    const running = key => controller._components.find(component => component.key === key).running;
+    f.settings.set_boolean('hide-desktop-from-dock', true);
+    assert.equal(running('hide-desktop-from-dock'), true);
+    assert.equal(running('desktop-fade-duration'), false);
+    f.settings.set_double('desktop-fade-duration', 3);
+    f.settings.set_boolean('hide-desktop-from-dock', false);
+    assert.equal(running('hide-desktop-from-dock'), false);
+    assert.equal(running('desktop-fade-duration'), true);
+    f.settings.set_double('desktop-fade-duration', 0.1);
+    assert.equal(running('desktop-fade-duration'), true);
+    f.settings.set_double('desktop-fade-duration', 0);
+    assert.equal(running('desktop-fade-duration'), false);
+    assert.equal(running('maximize-windows-to-workspace'), true);
+    controller.disable();
+    assert.ok(controller._components.every(component => !component.running));
+    assert.equal(f.settings.signals.size, 0);
 });
 
 test('workspace behavior preferences toggle independently and clean up on disable/re-enable', async () => {
@@ -947,10 +1025,13 @@ test('system-bell preference toggles immediately and waits for the standalone re
         'resource:///org/gnome/shell/misc/extensionUtils.js': {ExtensionState: {ACTIVE: 1, ACTIVATING: 8}},
         './maximizeWorkspace.js': {MaximizeWorkspaceBehavior: class {}},
         './windowAttentionBell.js': {WindowAttentionBell: f.behavior.constructor},
+        './desktopDock.js': {DesktopDock: class { enable() {} disable() {} }},
+        './desktopFade.js': {DesktopFade: class { enable() {} disable() {} }},
     });
     const settings = Object.assign(new Signals(), {
         on: true,
         get_boolean(key) { return key === 'window-attention-system-bell' && this.on; },
+        get_double() { return 0; },
         set(value) { this.on = value; this.emit('changed::window-attention-system-bell'); },
     });
     const controller = new WorkspaceBehaviors(settings);
@@ -1055,6 +1136,209 @@ test('Start on Desktop off opens Overview without moving applications or workspa
     assert.equal(f.activations(), 0);
     assert.equal(f.manager.active, workspace);
     assert.equal(f.extension.data.startupViewPending, false);
+});
+
+async function fadeFixture(waitForOverview = () => false) {
+    const f = await fixture();
+    const skipped = [];
+    f.Main.wm.skipNextEffect = actor => skipped.push(actor);
+    const {DesktopFade} = await f.load('desktopFade.js', {
+        'gi://Clutter': {default: {AnimationMode: {EASE_OUT_QUAD: 1}}},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+    });
+    const fade = new DesktopFade(waitForOverview);
+    const actor = (title = 'Desktop', owned = true) => {
+        const window = new f.Window(title, false, owned);
+        const item = Object.assign(new Signals(), {
+            meta_window: window, opacity: 255, scale_x: 1, scale_y: 1,
+            get_meta_window: () => window,
+            ease(params) { this.animation = params; },
+            remove_transition(name) {
+                assert.equal(name, 'opacity');
+                this.animation?.onStopped();
+                this.animation = null;
+            },
+        });
+        f.actors[f.actors.length - 1] = item;
+        f.add(window);
+        return item;
+    };
+    return {...f, fade, actor, skipped};
+}
+
+test('fade diagnostics follow owned startup events and disconnect when disabled', async () => {
+    const f = await fadeFixture();
+    const events = [];
+    f.fade._trace = (actor, event) => events.push({actor, event});
+    f.fade.enable();
+    const actor = f.actor();
+    f.windowManager.emit('size-change', actor, 1);
+    const foreign = f.actor('Files', false);
+    const count = events.length;
+    f.windowManager.emit('size-change', foreign, 1);
+    f.windowManager.emit('map', foreign);
+    assert.equal(events.length, count, 'ordinary applications must not be logged');
+    f.windowManager.emit('map', actor);
+    assert.ok(events.some(item => item.event === 'size-change 1 (after Shell handler)'));
+    assert.ok(events.some(item => item.event === 'map received (after Shell handler)'));
+    assert.ok(events.some(item => item.event === 'fade requested (2500ms)'));
+    f.fade.disable();
+    const stoppedCount = events.length;
+    f.windowManager.emit('size-change', actor, 1);
+    f.windowManager.emit('map', actor);
+    assert.equal(events.length, stoppedCount);
+});
+
+test('desktop fade waits for the GTK title to identify the authenticated desktop window', async () => {
+    const f = await fadeFixture();
+    f.fade.enable();
+    const actor = f.actor('');
+    f.windowGroup.emit('child-added', actor);
+    assert.equal(f.skipped.length, 0);
+    actor.meta_window.title = 'Desktop';
+    actor.meta_window.emit('notify::title');
+    assert.equal(f.skipped.length, 1);
+    f.windowManager.emit('map', actor);
+    assert.equal(actor.animation.opacity, 255);
+    f.fade.disable();
+    assert.equal(f.fade._windows.size, 0);
+});
+
+test('login fade starts after Overview closes, including secondary desktop surfaces', async () => {
+    let pending = true;
+    const f = await fadeFixture(() => pending);
+    f.Main.overview.visible = true;
+    f.fade.enable();
+    const primary = f.actor();
+    f.windowManager.emit('map', primary);
+    pending = false;
+    const secondary = f.actor('Desktop Icons 2');
+    f.windowManager.emit('map', secondary);
+    for (const actor of [primary, secondary]) {
+        assert.equal(actor.opacity, 0);
+        assert.equal(actor.animation, undefined, 'do not fade underneath the Overview exit animation');
+    }
+    f.Main.overview.visible = false;
+    f.Main.overview.emit('hidden');
+    for (const actor of [primary, secondary])
+        assert.equal(actor.animation.opacity, 255);
+    f.fade.disable();
+    assert.equal(primary.opacity, 255);
+    assert.equal(secondary.opacity, 255);
+});
+
+test('starting in Overview does not leave Desktop waiting invisibly for Overview to close', async () => {
+    const f = await fadeFixture(() => false);
+    f.Main.overview.visible = true;
+    f.fade.enable();
+    const actor = f.actor();
+    f.windowManager.emit('map', actor);
+    assert.equal(actor.animation.opacity, 255);
+    f.fade.disable();
+});
+
+test('disabling a login fade waiting for Overview restores visibility and cleans its listener', async () => {
+    const f = await fadeFixture(() => true);
+    f.Main.overview.visible = true;
+    f.fade.enable();
+    const actor = f.actor();
+    f.windowManager.emit('map', actor);
+    actor.remove_transition = () => assert.fail('the fade has not started');
+    f.fade.disable();
+    assert.equal(actor.opacity, 255);
+    assert.equal(f.Main.overview.signals.size, 0);
+});
+
+test('desktop fade skips the normal opening effect before map and animates only opacity', async () => {
+    const f = await fadeFixture();
+    f.windowManager.connect('map', (_manager, actor) => {
+        assert.ok(f.skipped.includes(actor), 'Shell must see the skip before its map handler');
+    });
+    f.fade.enable();
+    const actor = f.actor();
+    f.windowGroup.emit('child-added', actor);
+    assert.equal(f.skipped.length, 1, 'prepare only once across creation signals');
+    assert.equal(actor.opacity, 0, 'Desktop must be transparent before its first map');
+    f.windowManager.emit('map', actor);
+    assert.equal(actor.opacity, 0);
+    assert.equal(actor.animation.opacity, 255);
+    assert.equal(actor.animation.duration, 2500);
+    assert.equal(actor.animation.scale_x, undefined);
+    assert.equal(actor.scale_x, 1);
+    assert.equal(actor.scale_y, 1);
+    actor.opacity = 255;
+    actor.animation.onStopped();
+    assert.equal(actor.signals.size, 0);
+    f.fade.disable();
+});
+
+test('disabling desktop fade before map restores the prepared surface', async () => {
+    const f = await fadeFixture();
+    f.fade.enable();
+    const actor = f.actor();
+    assert.equal(actor.opacity, 0);
+    actor.remove_transition = () => assert.fail('the fade has not started');
+    f.fade.disable();
+    assert.equal(actor.opacity, 255);
+    assert.equal(actor.signals.size, 0);
+});
+
+test('desktop fade reads fractional and maximum durations for each new surface', async () => {
+    const f = await fadeFixture();
+    let seconds = 0.1;
+    f.fade._durationSeconds = () => seconds;
+    f.fade.enable();
+    const first = f.actor();
+    f.windowManager.emit('map', first);
+    assert.equal(first.animation.duration, 100);
+    seconds = 5;
+    const second = f.actor('Desktop Icons 2');
+    f.windowManager.emit('map', second);
+    assert.equal(second.animation.duration, 5000);
+    assert.equal(first.animation.duration, 100, 'an existing fade keeps its selected duration');
+    f.fade.disable();
+});
+
+test('desktop fade leaves ordinary apps, foreign windows, dialogs and existing desktops alone', async () => {
+    const f = await fadeFixture();
+    const existing = f.actor();
+    f.fade.enable();
+    for (const actor of [existing, f.actor('Files', false), f.actor('Desktop', false), f.actor('Settings')]) {
+        f.windowGroup.emit('child-added', actor);
+        f.windowManager.emit('map', actor);
+        assert.equal(actor.animation, undefined);
+        assert.equal(actor.opacity, 255);
+    }
+    assert.equal(f.skipped.length, 0);
+    f.fade.disable();
+});
+
+test('desktop fade can prepare from actor creation and restores visibility if disabled mid-fade', async () => {
+    const f = await fadeFixture();
+    f.fade.enable();
+    const actor = Object.assign(new Signals(), {
+        meta_window: {customJS_ding: {_desktopConfigured: true}}, opacity: 255,
+        ease(params) { this.animation = params; },
+        remove_transition() { this.animation.onStopped(); },
+    });
+    f.windowGroup.emit('child-added', actor);
+    f.windowManager.emit('map', actor);
+    assert.equal(actor.opacity, 0);
+    f.fade.disable();
+    assert.equal(actor.opacity, 255);
+    assert.equal(actor.signals.size, 0);
+    assert.equal(f.windowGroup.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.fade._actors.size, 0);
+});
+
+test('desktop fade forgets destroyed surfaces without touching their transitions', async () => {
+    const f = await fadeFixture();
+    f.fade.enable();
+    const actor = f.actor();
+    actor.emit('destroy');
+    assert.equal(f.fade._actors.size, 0);
+    f.fade.disable();
 });
 
 async function dockFixture() {
@@ -1228,6 +1512,58 @@ test('Overview shadow styles only owned native previews and restores styles on e
     assert.equal(desktop.style, 'color: red;', 'preserve subsequent styling by another owner');
     assert.equal(root.signals.size, 0);
     assert.equal(f.Main.overview.signals.size, 0);
+});
+
+test('startup hides only Desktop previews through Overview exit and restores normal later previews', async () => {
+    const f = await fixture();
+    class Actor extends Signals {
+        constructor(children = []) { super(); this.children = children; }
+        get_children() { return [...this.children]; }
+    }
+    class WindowPreview extends Actor {
+        constructor(owned) {
+            super();
+            this.metaWindow = {customJS_ding: {_desktopConfigured: owned}};
+            this.opacity = 255;
+            this.style = null;
+        }
+        get_style() { return this.style; }
+        set_style(style) { this.style = style; }
+    }
+    const desktop = new WindowPreview(true);
+    const application = new WindowPreview(false);
+    const root = new Actor([desktop, application]);
+    f.Main.layoutManager.overviewGroup = root;
+    const {OverviewStyle} = await f.load('overviewStyle.js', {
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/ui/windowPreview.js': {WindowPreview},
+    });
+    let pending = true;
+    const relay = new OverviewStyle(() => {}, () => pending);
+    relay.enable();
+    f.Main.overview.emit('showing');
+    pending = false;
+    assert.equal(desktop.opacity, 0);
+    assert.equal(application.opacity, 255);
+    const secondary = new WindowPreview(true);
+    root.children.push(secondary);
+    root.emit('child-added', secondary);
+    assert.equal(secondary.opacity, 0, 'late secondary previews share startup suppression');
+    f.Main.overview.emit('hiding');
+    assert.equal(desktop.opacity, 0, 'keep hidden throughout the Overview exit animation');
+    f.Main.overview.emit('hidden');
+    assert.equal(desktop.opacity, 255);
+    assert.equal(secondary.opacity, 255);
+    f.Main.overview.emit('showing');
+    assert.equal(desktop.opacity, 255, 'ordinary Overview use must remain visible');
+    relay.disable();
+    pending = true;
+    relay.enable();
+    f.Main.overview.emit('showing');
+    assert.equal(desktop.opacity, 0);
+    relay.disable();
+    assert.equal(desktop.opacity, 255, 'disabling during startup must restore previews too');
+    assert.equal(desktop.signals.size, 0);
 });
 
 test('opaque background CSS class applies only to Desktop and is removed on Overview exit', async () => {

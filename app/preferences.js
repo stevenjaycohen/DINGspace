@@ -87,10 +87,18 @@ export function showPreferences() {
     prefsWindow.connect('close-request', () => {
         prefsWindow = null;
     });
-    prefsWindow.set_title(_('Settings'));
+    prefsWindow.set_title(_('DINGspace Settings'));
     DesktopIconsUtil.windowHidePagerTaskbarModal(prefsWindow, true);
     const frame = PrefsWindow.preferencesFrame(desktopSettings, nautilusSettings, gtkSettings);
-    prefsWindow.set_child(frame);
+    const scroll = new Gtk.ScrolledWindow({
+        hscrollbar_policy: Gtk.PolicyType.NEVER,
+        vscrollbar_policy: Gtk.PolicyType.AUTOMATIC,
+        propagate_natural_width: true,
+        propagate_natural_height: true,
+        max_content_height: 650,
+    });
+    scroll.set_child(frame);
+    prefsWindow.set_child(scroll);
     prefsWindow.present();
 }
 

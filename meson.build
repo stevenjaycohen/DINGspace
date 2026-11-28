@@ -26,6 +26,7 @@ install_data([
     'emulateX11WindowType.js',
     'desktopEntryRegistration.js',
     'desktopDock.js',
+    'desktopFade.js',
     'maximizeWorkspace.js',
     'workspaceBehaviors.js',
     'windowAttentionBell.js',

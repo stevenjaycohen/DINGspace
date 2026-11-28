@@ -7,6 +7,8 @@ import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js
 
 import {MaximizeWorkspaceBehavior} from './maximizeWorkspace.js';
 import {WindowAttentionBell} from './windowAttentionBell.js';
+import {DesktopDock} from './desktopDock.js';
+import {DesktopFade} from './desktopFade.js';
 
 export class FilesWorkspaceBehavior {
     constructor() {
@@ -95,13 +97,13 @@ export class EmptyWorkspaceOverviewBehavior {
 }
 
 export class WorkspaceBehaviors {
-    constructor(settings) {
+    constructor(settings, startupViewPending = () => false) {
         this._settings = settings;
         this._components = [
             {
                 key: 'maximize-windows-to-workspace',
                 uuid: 'MaximizeWindowIntoNewWorkspace@kyleross.com',
-                behavior: new MaximizeWorkspaceBehavior(),
+                behavior: new MaximizeWorkspaceBehavior(settings),
                 running: false,
             },
             {
@@ -114,6 +116,24 @@ export class WorkspaceBehaviors {
                 key: 'window-attention-system-bell',
                 uuid: 'windowIsReady_Remover@nunofarruca@gmail.com',
                 behavior: new WindowAttentionBell(),
+                running: false,
+            },
+            {
+                key: 'open-files-on-desktop',
+                behavior: new FilesWorkspaceBehavior(),
+                running: false,
+            },
+            {
+                key: 'hide-desktop-from-dock',
+                behavior: new DesktopDock(),
+                running: false,
+            },
+            {
+                key: 'desktop-fade-duration',
+                enabled: () => settings.get_double('desktop-fade-duration') > 0,
+                behavior: new DesktopFade(
+                    () => settings.get_boolean('start-on-desktop') && startupViewPending(),
+                    () => settings.get_double('desktop-fade-duration')),
                 running: false,
             },
         ];
@@ -133,10 +153,11 @@ export class WorkspaceBehaviors {
 
     _sync() {
         for (const component of this._components) {
-            const standalone = Main.extensionManager.lookup(component.uuid);
+            const standalone = component.uuid ? Main.extensionManager.lookup(component.uuid) : null;
             const standaloneActive = standalone &&
                 [ExtensionState.ACTIVE, ExtensionState.ACTIVATING].includes(standalone.state);
-            const shouldRun = this._settings.get_boolean(component.key) && !standaloneActive;
+            const enabled = component.enabled ? component.enabled() : this._settings.get_boolean(component.key);
+            const shouldRun = enabled && !standaloneActive;
             if (shouldRun === component.running)
                 continue;
 

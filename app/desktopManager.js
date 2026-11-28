@@ -121,7 +121,9 @@ export var DesktopManager = class {
         this._settingsId = Prefs.desktopSettings.connect('changed', (obj, key) => {
             // Shell handles these preferences; changing them must not rearrange icons.
             if (key === 'maximize-windows-to-workspace' || key === 'overview-on-empty-workspace' ||
-                key === 'window-attention-system-bell' || key === 'start-on-desktop')
+                key === 'window-attention-system-bell' || key === 'start-on-desktop' ||
+                key === 'open-files-on-desktop' || key === 'keep-files-on-workspace' ||
+                key === 'hide-desktop-from-dock' || key === 'desktop-fade-duration')
                 return;
 
             if (key === 'dark-text-in-labels') {

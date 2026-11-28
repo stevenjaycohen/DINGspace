@@ -30,6 +30,27 @@
         <summary>Use system bell for “Window is ready” alerts</summary>
         <description>Play the system bell instead of showing a banner. Keep the notification in the notification list.</description>
     </key>
+    <key type="b" name="open-files-on-desktop">
+        <default>true</default>
+        <summary>Open Files on Desktop</summary>
+        <description>Open the first Files browser window on workspace 1 when no Files windows are already open.</description>
+    </key>
+    <key type="b" name="keep-files-on-workspace">
+        <default>true</default>
+        <summary>Keep Files on its current workspace</summary>
+        <description>Keep Files windows in place when maximized, fullscreened, or restored, and when other applications change workspaces automatically.</description>
+    </key>
+    <key type="b" name="hide-desktop-from-dock">
+        <default>true</default>
+        <summary>Hide Desktop from the dock</summary>
+        <description>Hide Desktop's dock icon while keeping it available in Alt-Tab and Activities Overview.</description>
+    </key>
+    <key type="d" name="desktop-fade-duration">
+        <range min="0.0" max="5.0"/>
+        <default>2.5</default>
+        <summary>Desktop fade duration</summary>
+        <description>Desktop fade duration in seconds, adjustable in tenths of a second. Zero disables the fade. Follows the system animation setting.</description>
+    </key>
     <key type="b" name="maximize-windows-to-workspace">
         <default>true</default>
         <summary>Move maximized windows to a workspace</summary>

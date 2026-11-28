@@ -20,7 +20,7 @@ DINGspace is based on [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/de
 You can still open applications on the desktop workspace. They appear above your icons, as you'd expect.
 
 You can return to Desktop with Alt-Tab, Activities Overview, or your usual workspace
-shortcuts. Desktop does not add an extra icon to the dock.
+shortcuts. By default, Desktop does not add an extra icon to the dock.
 
 ## Files feels at home on Desktop
 
@@ -61,18 +61,28 @@ For installation from this repository, follow the [source installation instructi
 
 ## Preferences
 
-Open **DINGspace's preferences** in GNOME Extensions to choose how your desktop and workspaces behave.
+Right-click Desktop and choose **DINGspace Settings**, or open DINGspace's preferences in
+GNOME Extensions. The settings window has two columns: desktop and workspace options on
+the left, and desktop icons and Files options on the right.
 
 | Setting | What it does |
 | --- | --- |
 | **Start on Desktop** | Start on workspace 1. Turn this off to start in Activities Overview instead. |
 | **Move maximized and fullscreen windows to workspaces** | Give other apps their own workspaces when you make them fill the screen. Bring them back together when you make them smaller. Files stays where you put it. |
+| **Open Files on Desktop** | Open your first Files window on workspace 1. Turn this off to let Files open in the usual place. |
+| **Keep Files on its current workspace** | Keep Files where you put it when you make its window bigger or smaller. Turn this off to let it follow the workspace option above. |
+| **Hide Desktop from the dock** | Keep the dock clear while Desktop remains available in Alt-Tab and Overview. Turn this off to show its dock icon. |
+| **Desktop fade (seconds)** | Choose how gently Desktop appears: 0 to 5 seconds, in 0.1-second steps. The default is 2.5 seconds. Set it to 0 to turn the fade off and use GNOME's usual window-opening effect. |
 | **Show Overview on empty workspaces** | Open Activities Overview when you enter an empty workspace or the last application leaves it. |
 | **Use system bell for “Window is ready” alerts** | Play the system bell instead of a “Window is ready” popup. You stay with the app you are using. |
 
-**All four options are enabled by default.** You can turn off any of them independently.
+**All seven switches are on by default, and the fade starts at 2.5 seconds.** You can change each option independently.
 
 Most changes take effect straight away. **Start on Desktop** applies the next time you log in or turn DINGspace off and back on.
+
+The Files switches affect what happens next; they do not move windows you already have
+open. The fade applies when a desktop surface next appears and respects GNOME's system
+animation setting. It does not change how long GNOME or the desktop application takes to start.
 
 With the bell option on, the notification stays in GNOME's notification list so you can click it later. GNOME may clear it once you switch to that window or the app no longer needs your attention. When sounds are turned off, the usual popup appears instead. Other notifications work as usual.
 
