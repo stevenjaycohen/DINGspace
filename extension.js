@@ -31,6 +31,7 @@ import * as VisibleArea from './visibleArea.js';
 import {WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
 import {DesktopEntryRegistration} from './desktopEntryRegistration.js';
+import {DesktopDock} from './desktopDock.js';
 
 export default class DINGspace extends Extension {
     constructor(metadata) {
@@ -72,6 +73,10 @@ export default class DINGspace extends Extension {
     }
 
     disable() {
+        if (this.data.desktopDock) {
+            this.data.desktopDock.disable();
+            this.data.desktopDock = null;
+        }
         if (this.data.overviewStyle) {
             this.data.overviewStyle.disable();
             this.data.overviewStyle = null;
@@ -154,6 +159,8 @@ export default class DINGspace extends Extension {
         this.data.desktopEntryRegistration.enable();
 
         this.data.x11Manager.enable();
+        this.data.desktopDock = new DesktopDock();
+        this.data.desktopDock.enable();
         this.data.overviewStyle = new OverviewStyle(active => {
             if (this.data.actionGroup)
                 this.data.actionGroup.change_action_state('desktopOverviewActive', new GLib.Variant('b', active));

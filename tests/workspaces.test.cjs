@@ -362,6 +362,7 @@ test('extension enable reaches startup handling without the removed Meta global 
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
         './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
+        './desktopDock.js': {DesktopDock: class {}},
     });
     const extension = new Extension({});
     let starts = 0;
@@ -798,6 +799,7 @@ async function startupFixture(on) {
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
         './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
+        './desktopDock.js': {DesktopDock: class {}},
     });
     const extension = new Extension({});
     extension.data.startupViewPending = true;
@@ -868,6 +870,104 @@ test('Start on Desktop off opens Overview without moving applications or workspa
     assert.equal(f.activations(), 0);
     assert.equal(f.manager.active, workspace);
     assert.equal(f.extension.data.startupViewPending, false);
+});
+
+async function dockFixture() {
+    const f = await fixture();
+    class Actor extends Signals {
+        constructor() { super(); this._visible = true; this.children = []; }
+        get visible() { return this._visible; }
+        set visible(value) {
+            if (value !== this._visible) {
+                this._visible = value;
+                this.emit('notify::visible');
+            }
+        }
+        hide() { this.visible = false; }
+        get_children() { return [...this.children]; }
+    }
+    const item = id => Object.assign(new Actor(), {
+        child: {_delegate: {app: {get_id: () => id}}},
+    });
+    const box = new Actor();
+    const favorite = item('org.gnome.Nautilus.desktop');
+    const desktop = item('com.stevenjaycohen.dingspace.desktop');
+    const separator = new Actor();
+    box.children = [favorite, separator, desktop];
+    f.Main.overview.dash = {_box: box, _separator: separator};
+    const {DesktopDock} = await f.load('desktopDock.js', {
+        'gi://GLib': {default: f.GLib},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+    });
+    const dock = new DesktopDock();
+    const flush = () => {
+        const callbacks = [...f.timers.values()];
+        f.timers.clear();
+        for (const callback of callbacks) callback();
+    };
+    return {...f, dock, box, favorite, desktop, separator, item, flush};
+}
+
+test('dock hides only Desktop and its empty separator, without changing the application', async () => {
+    const f = await dockFixture();
+    f.dock.enable();
+    assert.equal(f.desktop.visible, false);
+    assert.equal(f.favorite.visible, true);
+    assert.equal(f.separator.visible, false);
+    assert.equal(f.desktop.child._delegate.app.get_id(), 'com.stevenjaycohen.dingspace.desktop');
+    f.desktop.visible = true;
+    assert.equal(f.desktop.visible, false, 'keep the icon hidden if the dash shows it again');
+    f.dock.disable();
+    assert.equal(f.desktop.visible, true);
+    assert.equal(f.separator.visible, true);
+    assert.equal(f.desktop.signals.size, 0);
+    assert.equal(f.box.signals.size, 0);
+    assert.equal(f.Main.overview.signals.size, 0);
+});
+
+test('dock filters replacement Desktop icons and forgets destroyed actors', async () => {
+    const f = await dockFixture();
+    f.dock.enable();
+    f.desktop.emit('destroy');
+    f.box.children.pop();
+    f.box.emit('child-removed', f.desktop);
+    const replacement = f.item('com.stevenjaycohen.dingspace.desktop');
+    f.box.children.push(replacement);
+    f.box.emit('child-added', replacement);
+    assert.equal(f.timers.size, 1, 'coalesce dash updates');
+    f.flush();
+    assert.equal(replacement.visible, false);
+    assert.equal(f.dock._hidden.has(f.desktop), false);
+    f.dock.disable();
+    assert.equal(replacement.visible, true);
+});
+
+test('dock separator remains available for other running apps', async () => {
+    const f = await dockFixture();
+    f.dock.enable();
+    const other = f.item('org.gnome.Terminal.desktop');
+    f.box.children.push(other);
+    f.box.emit('child-added', other);
+    f.flush();
+    assert.equal(f.separator.visible, true);
+    assert.equal(other.visible, true);
+    f.box.children.pop();
+    f.box.emit('child-removed', other);
+    f.flush();
+    assert.equal(f.separator.visible, false);
+    f.dock.disable();
+});
+
+test('dock disable cancels pending callbacks and tolerates a destroyed container', async () => {
+    const f = await dockFixture();
+    f.dock.enable();
+    f.Main.overview.emit('showing');
+    assert.equal(f.timers.size, 1);
+    f.box.emit('destroy');
+    f.dock.disable();
+    assert.equal(f.timers.size, 0);
+    assert.equal(f.desktop.visible, true);
+    assert.equal(f.dock._hidden.size, 0);
 });
 
 test('Overview visibility relay creates no preview actors and cleans up when disabled', async () => {

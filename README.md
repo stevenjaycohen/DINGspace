@@ -18,6 +18,10 @@ DINGspace is based on [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/de
 
 You can still open applications on the desktop workspace. They appear above your icons, as you'd expect.
 
+Desktop stays available in Alt-Tab and Activities Overview, but its running icon is hidden
+from GNOME's dock. This uses a small GNOME 51 dash adapter; it does not change Files or
+Desktop's application identity. The adapter restores icon visibility when disabled.
+
 ## Install
 
 ### From GNOME Extensions
