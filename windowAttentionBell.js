@@ -5,6 +5,11 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
+/**
+ * Request one bell per window-attention episode without taking focus or deleting
+ * Shell's notification. Keep the normal banner when sound cannot be requested.
+ * disable() disconnects tracked sources/windows and cancels pending sound requests.
+ */
 export class WindowAttentionBell {
     constructor() {
         this._sources = new Set();
@@ -22,6 +27,7 @@ export class WindowAttentionBell {
         // GNOME 51-specific adapter: this non-exported source represents only
         // window-demands-attention and window-marked-urgent notifications.
         // Leave Shell's handlers, methods, and all other notification sources alone.
+        // On Shell updates, recheck this source shape and notification signal ordering.
         if (source.constructor.name !== 'WindowAttentionSource')
             return;
 

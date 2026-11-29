@@ -33,6 +33,11 @@ import {OverviewStyle} from './overviewStyle.js';
 import {findDesktopApplication} from './desktopApplication.js';
 import {BACKEND_INCOMPATIBLE_EXIT_STATUS} from './backendProtocol.js';
 
+/**
+ * Owns the Shell controllers and desktop subprocess for each enable cycle.
+ * GTK and file operations stay in their own process; Shell handles workspace
+ * policy and authenticates that process's windows. disable() tears down both.
+ */
 export default class Deskspace extends Extension {
     constructor(metadata) {
         super(metadata);
@@ -42,12 +47,7 @@ export default class Deskspace extends Extension {
         this.data.currentProcess = null;
         this.data.launchCancellable = null;
 
-        /* The constructor of the EmulateX11 class only initializes some
-        * internal properties, but nothing else. In fact, it has its own
-        * enable() and disable() methods. That's why it could have been
-        * created here, in init(). But since the rule seems to be NO CLASS
-        * CREATION IN INIT UNDER NO CIRCUMSTANCES...
-        */
+        // Create the window controller in enable(), when Shell integration begins.
         this.data.x11Manager = null;
         this.data.visibleArea = null;
     }
@@ -139,7 +139,8 @@ export default class Deskspace extends Extension {
     }
 
     /**
-     * The true code that configures everything and launches the desktop program
+     * Start once Shell's layout is ready. Export the control actions before
+     * launching GTK so it can discover geometry and workspace state on startup.
      */
     innerEnable() {
         if (this.data.startupPreparedId !== null) {
@@ -168,11 +169,7 @@ export default class Deskspace extends Extension {
             },
             'notify::n-workspaces', () => this.updateDesktopWorkspaceState(), this);
 
-        /*
-        * If the desktop geometry changes (because a new monitor has been added, for example),
-        * we kill the desktop program. It will be relaunched automatically with the new geometry,
-        * thus adapting to it on-the-fly.
-        */
+        // Send monitor changes over D-Bus; GTK rebuilds its grids without a process restart.
         this.data.monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => this.updateDesktopGeometry());
         /*
         * Any change in the workareas must be detected too, for example if the used size
@@ -233,7 +230,7 @@ export default class Deskspace extends Extension {
             this.data.launchDesktopId = 0;
         }
 
-        // kill the desktop program. It will be reloaded automatically.
+        // destroy() cancels the exit callback, so an intentional stop cannot relaunch GTK.
         if (this.data.currentProcess)
             this.data.currentProcess.destroy();
         this.data.currentProcess = null;
@@ -312,8 +309,10 @@ export default class Deskspace extends Extension {
     }
 
     /**
+     * Schedule a restart after releasing the previous process and Wayland client.
+     * disable() removes this source before it can launch another process.
      *
-     * @param {int} reloadTime
+     * @param {number} reloadTime - Delay in milliseconds; short-lived runs are throttled.
      */
     doRelaunch(reloadTime) {
         if (this.data.currentProcess)
@@ -332,10 +331,9 @@ export default class Deskspace extends Extension {
     }
 
     /**
-     * Launches the desktop program, passing to it the current desktop geometry for each monitor
-     * and the path where it is stored. It also monitors it, to relaunch it in case it dies or is
-     * killed. Finally, it reads STDOUT and STDERR and redirects them to the journal, to help to
-     * debug it.
+     * Capture this enable cycle's cancellable before discovery starts. A later
+     * enable gets a new token, so finishing an old request cannot revive a launch.
+     * Geometry travels through the control actions, rather than launch arguments.
      */
     launchDesktop() {
         const cancellable = this.data.launchCancellable;
@@ -387,13 +385,9 @@ export default class Deskspace extends Extension {
 }
 
 /**
- * This class encapsulates the code to launch a subprocess that can detect whether a window belongs to it
- * It only accepts to do it under Wayland, because under X11 there is no need to do these tricks
- *
- * It is compatible with https://gitlab.gnome.org/GNOME/mutter/merge_requests/754 to simplify the code
- *
- * @param {int} flags Flags for the SubprocessLauncher class
- * @param {string} process_id An string id for the debug output
+ * Owns one GTK subprocess, its authenticated Wayland client, output stream,
+ * startup watchdog, and wait callback. destroy() cancels I/O and waiting before
+ * signalling the process; an intentional stop must not call the restart handler.
  */
 class LaunchSubprocess {
     constructor(flags, processId, onExit) {
@@ -444,10 +438,10 @@ class LaunchSubprocess {
                 onExit(status, ready);
             });
             if (Main.layoutManager.monitors.length !== 0) {
-                // This ensures that, if the DING window isn't detected in three seconds
-                // after launch, the desktop will be killed and, thus, relaunched again.
-                // Secondary GTK surfaces are intentionally unmapped away from
-                // workspace 1; only the primary surface is required at startup.
+                // Give GTK six seconds to acknowledge startup or expose an owned window;
+                // otherwise force an exit and let the normal restart path handle it.
+                // Secondary GTK surfaces can stay unmapped away from workspace 1;
+                // don't wait for a mapped surface on every monitor.
                 this._waiting_for_windows = 1;
                 this._launch_timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 6000, () => {
                     this._launch_timer = 0;
@@ -528,9 +522,12 @@ class LaunchSubprocess {
     }
 
     /**
-     * Queries whether the passed window belongs to the launched subprocess or not.
+     * Ask Mutter about ownership of the inherited Wayland connection. A title
+     * or application ID can be copied by another client and is not authentication.
+     * A successful ownership check also satisfies the startup watchdog.
      *
-     * @param {MetaWindow} window The window to check.
+     * @param {Meta.Window} window - Candidate from Shell's window-created signal.
+     * @returns {boolean} Whether this live subprocess owns the window.
      */
     query_window_belongs_to(window) {
         if (!this.subprocess)

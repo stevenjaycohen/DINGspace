@@ -22,18 +22,9 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 
 class ManageWindow {
-    /* This class is added to each managed window, and it's used to
-       make it behave like an X11 Desktop window.
-
-       A window can take advantage of these flags by ending its title with
-       blank spaces (one space is treated as @!H, two spaces as @!HTD):
-
-       * T : put this window at the top of the window stack
-       * D : show this window in all desktops
-
-       Using the title is generally not a problem because the desktop window
-       doesn't have a title, and it allows to take advantage of these flags
-       even on decorated windows.
+    /* Keep desktop surfaces on workspace 1, and interpret the inherited title
+       hints for other owned windows. One trailing space means @!H; two mean
+       @!HTD, where T requests the top of the stack and D requests all workspaces.
     */
 
     constructor(window, waylandClient, X11Emulator) {
@@ -231,13 +222,13 @@ class ManageWindow {
     }
 }
 
+/**
+ * Gives authenticated GTK surfaces native workspace membership. Despite the
+ * inherited name, Deskspace uses NORMAL windows so the primary surface can take
+ * part in Alt-Tab and Overview. Titles select roles only after ownership is checked.
+ * This controller owns the per-window handlers and releases them in disable().
+ */
 export class EmulateX11WindowType {
-    /*
-     This class makes all the heavy lifting for emulating WindowType.
-     Just make one instance of it, call enable(), and whenever a window
-     that you want to give "superpowers" is mapped, add it with the
-     "addWindow" method. That's all.
-     */
     constructor() {
         this._windowList = [];
         this._waylandClient = null;
@@ -310,6 +301,10 @@ export class EmulateX11WindowType {
         this._desktopWorkspace = null;
     }
 
+    /**
+     * Adopt a window only after the current Wayland client has authenticated it.
+     * The attached ManageWindow owns its title, placement, and visibility handlers.
+     */
     addWindow(window) {
         window.customJS_ding = new ManageWindow(window, this._waylandClient, this);
         this._windowList.push(window);
@@ -333,6 +328,10 @@ export class EmulateX11WindowType {
         return this._desktopWorkspace;
     }
 
+    /**
+     * Keep workspace index 0 available across startup and GTK surface recreation.
+     * The desktop belongs to the first position, even if workspace objects reorder.
+     */
     holdDesktopWorkspace() {
         this._desktopWorkspace = global.workspace_manager.get_workspace_by_index(0);
         // The primary desktop surface keeps this workspace occupied normally.

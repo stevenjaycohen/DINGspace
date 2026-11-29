@@ -4,8 +4,11 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const DESKTOP_APP_ID = 'com.stevenjaycohen.deskspace.desktop';
 
-// GNOME 51 dash adapter: observe its item container without overriding methods
-// or changing application/window identity, which also controls Alt-Tab.
+/**
+ * Hide Deskspace's dash item without changing the identity used by Alt-Tab.
+ * This GNOME 51 adapter reads private dash children, delegates, and the separator;
+ * recheck their structure when porting Shell. disable() restores tracked visibility.
+ */
 export class DesktopDock {
     constructor() {
         this._hidden = new Map();

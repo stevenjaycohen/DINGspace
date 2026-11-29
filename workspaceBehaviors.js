@@ -10,6 +10,11 @@ import {WindowAttentionBell} from './windowAttentionBell.js';
 import {DesktopDock} from './desktopDock.js';
 import {DesktopFade} from './desktopFade.js';
 
+/**
+ * Send the first Files browser to Deskspace when no browser windows are open.
+ * Existing and later windows keep their placement; dialogs do not count as browsers.
+ * Per-window tracking ends on unmanaged or when this behavior is disabled.
+ */
 export class FilesWorkspaceBehavior {
     constructor() {
         this._windows = new Set();
@@ -63,6 +68,11 @@ export class FilesWorkspaceBehavior {
 // Independent implementation of the behavior provided by fthx's
 // Overview on empty workspace (installed version 2).
 // https://github.com/fthx/overview-on-empty-workspace
+/**
+ * Offer Overview on an empty workspace after any workspace animation releases
+ * its stage grab. Each queued check re-reads the active workspace; disable()
+ * removes both the idle source and the temporary grab listener.
+ */
 export class EmptyWorkspaceOverviewBehavior {
     constructor() {
         this._pendingId = 0;
@@ -108,6 +118,11 @@ export class EmptyWorkspaceOverviewBehavior {
     }
 }
 
+/**
+ * Own the optional Shell behaviors and sync them with the shared GSettings.
+ * Yield overlapping features to their active standalone extensions. Each child
+ * cleans up its own handlers; this owner disconnects settings and stops children.
+ */
 export class WorkspaceBehaviors {
     constructor(settings, startupViewPending = () => false) {
         this._settings = settings;

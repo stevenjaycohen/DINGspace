@@ -2,7 +2,11 @@
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {WindowPreview} from 'resource:///org/gnome/shell/ui/windowPreview.js';
 
-// GTK paints its own background; style the existing native preview for its shadow.
+/**
+ * Give the native desktop preview a shadow while GTK paints its own background.
+ * Restore saved styles only if they are still ours. Preview discovery depends on
+ * Shell's actor tree, so recheck that layout and startup hiding when porting Shell.
+ */
 export class OverviewStyle {
     constructor(onChanged, hideStartupPreview = () => false) {
         this._onChanged = onChanged;

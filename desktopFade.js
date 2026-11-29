@@ -2,6 +2,11 @@
 import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+/**
+ * Fade only newly mapped, authenticated desktop surfaces. When startup will leave
+ * Overview, wait for it to hide so the fade is visible on the desktop itself.
+ * disable() stops owned opacity transitions and restores affected actors.
+ */
 export class DesktopFade {
     constructor(waitForOverview = () => false, durationSeconds = () => 2.5) {
         this._actors = new Map();

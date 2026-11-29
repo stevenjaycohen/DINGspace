@@ -47,6 +47,11 @@ import Gettext from 'gettext';
 
 const _ = Gettext.domain('deskspace').gettext;
 
+/**
+ * Own the GTK desktop grids, icons, and file operations for the application.
+ * Shell supplies workspace policy and monitor geometry through control actions;
+ * rebuilding grids replaces windows without changing the application's lifetime.
+ */
 export var DesktopManager = class {
     constructor(mainApp, dbusManager, desktopList, codePath, asDesktop, primaryIndex) {
         this.mainApp = mainApp;
@@ -297,6 +302,11 @@ export var DesktopManager = class {
         return updateFileList;
     }
 
+    /**
+     * Watch Shell's control actions for geometry, workspace visibility, and Overview
+     * styling. action-added supplies initial state because the remote action group
+     * is populated asynchronously; later changes use action-state-changed.
+     */
     _dbusAdvertiseUpdate() {
         DBusUtils.extensionControl.connect('action-state-changed', (actionGroup, actionName, data) => {
             if (actionName === 'desktopGeometry')

@@ -22,6 +22,11 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 // Adapted from Maximize Window Into New Workspace, installed version 5.
 // https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace
 // This integrated copy is maintained by Deskspace; preserve the GPL notice above.
+/**
+ * Separate maximized apps and regroup them on restore, respecting monitor mode.
+ * Desktop surfaces are excluded. With keep-files-on-workspace enabled, move the
+ * separating app rather than reordering Files away from the user's chosen workspace.
+ */
 export class MaximizeWorkspaceBehavior {
     constructor(settings = null) {
         this._desktopSettings = settings;

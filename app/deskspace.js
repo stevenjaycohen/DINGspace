@@ -183,6 +183,8 @@ function parseCommandLine(argv) {
         desktop.primaryMonitor = primaryIndex;
 }
 
+// Check the Shell/GTK contract before creating desktop windows. The test mode
+// uses its own application ID and does not require a Shell launch argument.
 parseCommandLine(ARGV);
 if (asDesktop && extensionInterface !== BACKEND_INTERFACE_VERSION) {
     printerr(`Deskspace requires extension interface ${BACKEND_INTERFACE_VERSION}. Update the application and extension together.`);

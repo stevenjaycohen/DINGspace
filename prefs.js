@@ -27,6 +27,11 @@ import {findDesktopApplication} from './desktopApplication.js';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+/**
+ * Load the shared GTK settings UI in the preferences process, without starting
+ * the desktop. Closing the window cancels discovery; checks after dynamic imports
+ * also prevent late UI updates, since imports themselves cannot be cancelled.
+ */
 export default class DeskspacePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         window.set_title('Deskspace Settings');
