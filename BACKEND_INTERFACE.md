@@ -10,6 +10,20 @@ automatically. Install the application before enabling the extension.
 
 ## Install the application from source
 
+For a local source installation of both components, run `./local_install.sh` after
+disabling DINGspace. It builds and checks a staged installation before updating files,
+preserves a customized application descriptor, and refuses to overwrite unrecognized
+changes. Known files from the older bundled layout are removed only when their content
+matches the published bundle fingerprints. Settings in dconf and Desktop files are not
+removed. Log out and back in after migrating; Shell may still have old modules cached.
+
+`./export-zip.sh --replace` builds two independent artifacts:
+
+- `dingspace@stevenjaycohen.com.zip`: the Shell frontend for extensions.gnome.org.
+- `dingspace-desktop.tar.gz`: the desktop application, with `install.py` and a checked
+  payload manifest. Extract it into an empty directory and run `python3 install.py`
+  (default prefix `~/.local`, or pass `--prefix`). Install it before enabling the frontend.
+
 With the project's existing build tools and GTK application runtime dependencies installed:
 
 ```bash
@@ -22,6 +36,15 @@ To build only the extension, use a different build directory and
 `-Dinstall_extension=true -Dinstall_app=false`. The default build installs both components.
 The application requires GJS and the GI libraries imported by `app/ding.js` and its
 modules; moving it out of the extension does not remove those runtime dependencies.
+
+The single authoritative schema XML remains in `schemas/`. Each component installs its
+own private copy/cache under its data directory, with the same ID and dconf path so all
+controls share the user's existing values. The app additionally owns the global schema
+XML for command-line tools. The frontend metadata declares its schema ID explicitly.
+Only the component being installed compiles its private cache. The frontend ZIP ships
+XML only; GNOME compiles it when installing the ZIP. The app owns its translations and
+icons, and GNOME Extensions preferences loads that app's shared settings UI without
+requiring the desktop process to be running. Installers do not reload system services.
 
 ## Discovery and compatibility
 

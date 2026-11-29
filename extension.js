@@ -148,7 +148,7 @@ export default class DINGspace extends Extension {
         }
 
         this.data.x11Manager.enable();
-        this.data.settings = this.getSettings('org.gnome.shell.extensions.dingspace');
+        this.data.settings = this.getSettings();
         this.data.startupViewPending = true;
         this.data.overviewStyle = new OverviewStyle(active => {
             if (this.data.actionGroup)

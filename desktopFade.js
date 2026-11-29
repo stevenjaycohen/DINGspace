@@ -11,7 +11,6 @@ export class DesktopFade {
     }
 
     enable() {
-        this._startedAt = Date.now();
         // Do not animate windows that were already mapped before this was enabled.
         this._mapped = new WeakSet(global.get_window_actors());
         global.window_group.connectObject('child-added', (_group, actor) => this._prepare(actor), this);
@@ -23,8 +22,6 @@ export class DesktopFade {
             }
         }, this);
         global.window_manager.connectObject('map', (_manager, actor) => {
-            if (actor.meta_window?.customJS_ding)
-                this._trace(actor, 'map received (after Shell handler)');
             this._mapped.add(actor);
             if (!this._actors.has(actor))
                 return;
@@ -32,15 +29,11 @@ export class DesktopFade {
             const waiting = [...this._actors.values()].includes('waiting');
             if (Main.overview.visible && (this._waitForOverview() || waiting)) {
                 this._actors.set(actor, 'waiting');
-                this._trace(actor, 'waiting for Overview to hide');
             } else {
                 this._fade(actor);
             }
         }, this);
-        global.window_manager.connectObject('size-change', (_manager, actor, change) => {
-            if (this._actors.has(actor))
-                this._trace(actor, `size-change ${change} (after Shell handler)`);
-        }, this);
+
     }
 
     _watchWindow(window) {
@@ -49,7 +42,6 @@ export class DesktopFade {
         if (!window.customJS_ding || this._windows.has(window))
             return;
         this._windows.add(window);
-        console.log(`DINGspace fade: +${Date.now() - this._startedAt}ms owned window created; configured=${window.customJS_ding._desktopConfigured}`);
         window.connectObject(
             'notify::title', () => this._prepare(window.get_compositor_private()),
             'unmanaged', () => {
@@ -62,14 +54,12 @@ export class DesktopFade {
     _fade(actor) {
         this._actors.set(actor, 'fading');
         const duration = Math.round(this._durationSeconds() * 1000);
-        this._trace(actor, `fade requested (${duration}ms)`);
         // Shell's ease() helper honours the system animation setting.
         actor.ease({
             opacity: 255,
             duration,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onStopped: () => {
-                this._trace(actor, 'fade stopped');
                 if (this._actors.delete(actor))
                     actor.disconnectObject(this);
             },
@@ -80,18 +70,11 @@ export class DesktopFade {
         if (!actor?.meta_window?.customJS_ding?._desktopConfigured ||
             this._mapped.has(actor) || this._actors.has(actor))
             return;
-        this._trace(actor, 'preparing; requesting skipNextEffect');
         // This skips the next effect, which might be a resize before map.
         Main.wm.skipNextEffect(actor);
         actor.opacity = 0;
         this._actors.set(actor, 'prepared');
-        this._trace(actor, 'prepared and transparent');
         actor.connectObject('destroy', () => this._actors.delete(actor), this);
-    }
-
-    _trace(actor, event) {
-        const id = actor.meta_window?.get_stable_sequence?.() ?? '?';
-        console.log(`DINGspace fade: +${Date.now() - this._startedAt}ms surface=${id} ${event}; phase=${this._actors.get(actor) ?? 'unprepared'} opacity=${actor.opacity} scale=${actor.scale_x},${actor.scale_y} overview=${Main.overview.visible}`);
     }
 
     disable() {

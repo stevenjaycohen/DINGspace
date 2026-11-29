@@ -20,23 +20,51 @@
 'use strict';
 import Gio from 'gi://Gio';
 import Adw from 'gi://Adw';
+import Gtk from 'gi://Gtk?version=4.0';
+import GLib from 'gi://GLib';
+import Gettext from 'gettext';
+import {findDesktopApplication} from './desktopApplication.js';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 export default class DINGspacePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
-        const mainAppControl = Gio.DBusActionGroup.get(
-            Gio.DBus.session,
-            'com.stevenjaycohen.dingspace',
-            '/com/stevenjaycohen/dingspace'
-        );
-        mainAppControl.activate_action('changeDesktopIconSettings', null);
-
+        window.set_title('DINGspace Settings');
+        window.set_default_size(980, 760);
         const page = new Adw.PreferencesPage();
-
+        const group = new Adw.PreferencesGroup();
+        const content = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 12});
+        const status = new Gtk.Label({label: 'Loading DINGspace Settings…', wrap: true, xalign: 0});
+        content.append(status);
+        group.add(content);
+        page.add(group);
         window.add(page);
-        window.connect_after('show', () => {
-            window.close();
+        const cancellable = new Gio.Cancellable();
+        window.connect('close-request', () => {
+            cancellable.cancel();
+            return false;
+        });
+        window.connect('destroy', () => cancellable.cancel());
+        findDesktopApplication(cancellable).then(async application => {
+            if (cancellable.is_cancelled())
+                return;
+            const appFile = name => Gio.File.new_for_path(GLib.build_filenamev([application.codePath, name])).get_uri();
+            Gettext.bindtextdomain('ding', GLib.build_filenamev([application.codePath, '..', 'locale']));
+            const [ui, enums] = await Promise.all([import(appFile('prefswindow.js')), import(appFile('enums.js'))]);
+            if (cancellable.is_cancelled())
+                return;
+            const source = Gio.SettingsSchemaSource.get_default();
+            const sharedSettings = id => {
+                const schema = source.lookup(id, true);
+                return schema ? new Gio.Settings({settings_schema: schema}) : null;
+            };
+            const frame = ui.preferencesFrame(this.getSettings(),
+                sharedSettings(enums.SCHEMA_NAUTILUS), sharedSettings(enums.SCHEMA_GTK));
+            content.remove(status);
+            content.append(frame);
+        }).catch(error => {
+            if (!cancellable.is_cancelled())
+                status.set_label(`DINGspace Settings could not be opened.\n\n${error.message}`);
         });
     }
 }

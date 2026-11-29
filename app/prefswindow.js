@@ -31,11 +31,8 @@ var _ = Gettext.domain('ding').gettext;
  * @param {string} schema
  */
 export function getSchema(path, schema) {
-    // check if this extension was built with "make zip-file", and thus
-    // has the schema files in a subfolder
-    // otherwise assume that extension has been installed in the
-    // same prefix as gnome-shell (and therefore schemas are available
-    // in the standard folders)
+    // The application owns a private schema cache beside app/. The global
+    // source remains a fallback for source-tree development installations.
     let schemaSource;
     let schemaFile = Gio.File.new_for_path(GLib.build_filenamev([path, 'schemas', 'gschemas.compiled']));
     if (schemaFile.query_exists(null)) {
@@ -49,7 +46,7 @@ export function getSchema(path, schema) {
     }
     const schemaObj = schemaSource.lookup(schema, true);
     if (!schemaObj)
-        throw new Error(`Schema ${schema} could not be found for extension. Please check your installation.`);
+        throw new Error(`Schema ${schema} could not be found. Reinstall the DINGspace desktop application.`);
 
 
     return new Gio.Settings({settings_schema: schemaObj});

@@ -63,4 +63,6 @@ if install_app
   subdir('apparmor')
 endif
 
-meson.add_install_script('meson_post_install.py', extension_uuid, extension_name)
+meson.add_install_script('meson_post_install.py', extension_uuid, extension_name,
+  install_app ? 'true' : 'false', install_extension ? 'true' : 'false',
+  schema_dir, extensions_dir, application_dir)

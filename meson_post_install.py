@@ -1,36 +1,27 @@
 #!/usr/bin/python3
 
+import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 
-prefix = os.environ['MESON_INSTALL_DESTDIR_PREFIX']
-schemadir = os.path.join(prefix, 'share', 'glib-2.0', 'schemas')
+extension_uuid, extension_name, install_app, install_extension, schema_dir, extension_dir, application_dir = sys.argv[1:]
 
-extension_uuid = sys.argv[1]
-extension_name = sys.argv[2]
-extension_schemadir = os.path.join(prefix, 'share', 'gnome-shell', 'extensions',
-                                 extension_uuid, 'schemas')
-application_schemadir = os.path.join(prefix, 'share', 'dingspace', 'schemas')
-for directory in (extension_schemadir, application_schemadir):
-    if os.path.isdir(directory):
-        subprocess.run(['glib-compile-schemas', directory], check=True)
+def staged(path):
+    destdir = os.environ.get('DESTDIR')
+    return Path(destdir) / path.lstrip('/') if destdir else Path(path)
 
+if install_extension == 'true':
+    directory = staged(extension_dir)
+    subprocess.run(['glib-compile-schemas', str(directory / 'schemas')], check=True)
+    if extension_uuid != 'dingspace@stevenjaycohen.com' or extension_name != 'DINGspace':
+        metadata_path = directory / 'metadata.json'
+        metadata = json.loads(metadata_path.read_text())
+        metadata.update(uuid=extension_uuid, name=extension_name)
+        metadata_path.write_text(json.dumps(metadata, indent=4) + '\n')
 
-if os.path.isdir(extension_schemadir) and ((extension_uuid != 'dingspace@stevenjaycohen.com') or (extension_name != 'DINGspace')):
-    metadata_path = os.path.join(prefix, 'share/gnome-shell/extensions', extension_uuid, 'metadata.json')
-    with open(metadata_path, "r") as metadata_file:
-        metadata_contents = metadata_file.read()
-    metadata_contents = metadata_contents.replace('"dingspace@stevenjaycohen.com"', f'"{extension_uuid}"')
-    metadata_contents = metadata_contents.replace('"DINGspace"', f'"{extension_name}"')
-    with open(metadata_path, "w") as metadata_file:
-        metadata_file.write(metadata_contents)
-
-# Packaging tools define DESTDIR and this isn't needed for them
-if 'DESTDIR' not in os.environ:
-    print('Compiling GSettings schemas...')
-    if os.path.isdir(schemadir):
-        subprocess.run(['glib-compile-schemas', schemadir], check=True)
-    if os.path.isdir(application_schemadir) and prefix.startswith('/usr'):
-        print('Reloading apparmor rules...')
-        subprocess.call(['systemctl', 'reload', 'apparmor'])
+if install_app == 'true':
+    subprocess.run(['glib-compile-schemas', str(staged(application_dir) / 'schemas')], check=True)
+    if not os.environ.get('DESTDIR'):
+        subprocess.run(['glib-compile-schemas', schema_dir], check=True)

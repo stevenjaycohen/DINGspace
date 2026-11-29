@@ -80,8 +80,20 @@ async function fixture(activeIndex = 1) {
         setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
         clearTimeout: id => GLib.source_remove(id),
     });
-    async function load(path, mocks, extraExports = '') {
-        const module = new vm.SourceTextModule(readFileSync(resolve(__dirname, '..', path), 'utf8') + extraExports, {context});
+    async function load(path, mocks, extraExports = '', dynamicModules = {}) {
+        const module = new vm.SourceTextModule(readFileSync(resolve(__dirname, '..', path), 'utf8') + extraExports, {
+            context,
+            importModuleDynamically: async specifier => {
+                if (!dynamicModules[specifier]) throw new Error(`Unexpected dynamic import: ${specifier}`);
+                const exports = dynamicModules[specifier];
+                const dependency = new vm.SyntheticModule(Object.keys(exports), function () {
+                    for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
+                }, {context});
+                await dependency.link(() => {});
+                await dependency.evaluate();
+                return dependency;
+            },
+        });
         await module.link(specifier => {
             const exports = mocks[specifier] || (specifier === 'gettext'
                 ? {default: {domain: () => ({gettext: text => text})}} : specifier === './overviewBackground.js'
@@ -375,7 +387,6 @@ test('extension enable reaches startup handling without the removed Meta global 
         './visibleArea.js': {VisibleArea: class {}},
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}, FilesWorkspaceBehavior: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
-        './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
         './desktopDock.js': {DesktopDock: class {}},
     });
     const extension = new Extension({});
@@ -1178,29 +1189,6 @@ async function fadeFixture(waitForOverview = () => false) {
     return {...f, fade, actor, skipped};
 }
 
-test('fade diagnostics follow owned startup events and disconnect when disabled', async () => {
-    const f = await fadeFixture();
-    const events = [];
-    f.fade._trace = (actor, event) => events.push({actor, event});
-    f.fade.enable();
-    const actor = f.actor();
-    f.windowManager.emit('size-change', actor, 1);
-    const foreign = f.actor('Files', false);
-    const count = events.length;
-    f.windowManager.emit('size-change', foreign, 1);
-    f.windowManager.emit('map', foreign);
-    assert.equal(events.length, count, 'ordinary applications must not be logged');
-    f.windowManager.emit('map', actor);
-    assert.ok(events.some(item => item.event === 'size-change 1 (after Shell handler)'));
-    assert.ok(events.some(item => item.event === 'map received (after Shell handler)'));
-    assert.ok(events.some(item => item.event === 'fade requested (2500ms)'));
-    f.fade.disable();
-    const stoppedCount = events.length;
-    f.windowManager.emit('size-change', actor, 1);
-    f.windowManager.emit('map', actor);
-    assert.equal(events.length, stoppedCount);
-});
-
 test('desktop fade waits for the GTK title to identify the authenticated desktop window', async () => {
     const f = await fadeFixture();
     f.fade.enable();
@@ -1754,7 +1742,6 @@ async function subprocessFixture(exitStatus = 0) {
         'resource:///org/gnome/shell/ui/main.js': f.Main,
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
-        './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
     }, '\nexport {LaunchSubprocess};\n');
     const wrapper = new LaunchSubprocess(0, 'test', () => exits++);
     wrapper.spawnv(['desktop']);
@@ -2399,4 +2386,75 @@ test('uninstalled integration reference sends margins under its owner UUID and c
     assert.equal(reservations.at(-1).margins, null);
     assert.equal(f.timers.size, 0, 'destroy must not schedule a delayed cleanup');
     assert.equal(f.Main.extensionManager.signals.size, 0);
+});
+
+
+async function preferencesFixture(discover = async () => ({codePath: '/installed/app'})) {
+    const f = await fixture();
+    class Widget extends Signals {
+        constructor(properties = {}) { super(); Object.assign(this, properties); this.children = []; }
+        append(child) { this.children.push(child); }
+        add(child) { this.append(child); }
+        remove(child) { this.children.splice(this.children.indexOf(child), 1); }
+        set_label(value) { this.label = value; }
+        set_title(value) { this.title = value; }
+        set_default_size(width, height) { this.size = [width, height]; }
+    }
+    const desktopSettings = {};
+    const frames = [];
+    const schemaLookups = [];
+    const {default: Preferences} = await f.load('prefs.js', {
+        'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js': {
+            ExtensionPreferences: class { getSettings() { return desktopSettings; } },
+        },
+        'gi://Gtk?version=4.0': {default: {Box: Widget, Label: Widget, Orientation: {VERTICAL: 1}}},
+        'gi://Adw': {default: {PreferencesPage: Widget, PreferencesGroup: Widget}},
+        'gi://GLib': {default: {build_filenamev: parts => parts.join('/')}},
+        'gettext': {default: {bindtextdomain() {}}},
+        'gi://Gio': {default: {Cancellable,
+            File: {new_for_path: path => ({get_uri: () => 'file://' + path})},
+            SettingsSchemaSource: {get_default: () => ({lookup(id) { schemaLookups.push(id); return {id}; }})},
+            Settings: class {constructor(options) { this.schema = options.settings_schema.id; }},
+        }},
+        './desktopApplication.js': {findDesktopApplication: discover},
+    }, '', {
+        'file:///installed/app/prefswindow.js': {preferencesFrame(...settings) {frames.push(settings); return {kind: 'settings-frame'};}},
+        'file:///installed/app/enums.js': {SCHEMA_GTK: 'gtk-settings', SCHEMA_NAUTILUS: 'files-settings'},
+    });
+    const window = new Widget();
+    const prefs = new Preferences();
+    prefs.fillPreferencesWindow(window);
+    const content = window.children[0].children[0].children[0];
+    return {...f, window, prefs, content, frames, schemaLookups, desktopSettings};
+}
+
+test('GNOME preferences loads the shared two-column settings without a desktop process', async () => {
+    const f = await preferencesFixture();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.window.title, 'DINGspace Settings');
+    assert.equal(f.frames.length, 1);
+    assert.equal(f.frames[0][0], f.desktopSettings);
+    assert.equal(f.frames[0][1].schema, 'files-settings');
+    assert.equal(f.frames[0][2].schema, 'gtk-settings');
+    assert.equal(f.content.children[0].kind, 'settings-frame');
+});
+
+test('GNOME preferences shows an actionable dependency error instead of closing an empty window', async () => {
+    const f = await preferencesFixture(async () => {throw new Error('Install the desktop application');});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.frames.length, 0);
+    assert.match(f.content.children[0].label, /Install the desktop application/);
+});
+
+test('closing preferences cancels discovery and prevents late UI construction', async () => {
+    let resolve;
+    let token;
+    const f = await preferencesFixture(cancellable => {
+        token = cancellable; return new Promise(ready => {resolve = ready;});
+    });
+    f.window.emit('destroy');
+    resolve({codePath: '/installed/app'});
+    await new Promise(ready => setImmediate(ready));
+    assert.equal(token.is_cancelled(), true);
+    assert.equal(f.frames.length, 0);
 });

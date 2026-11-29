@@ -40,12 +40,6 @@ adjustable in 0.1-second steps. The fade waits for the GTK title to identify the
 for the initial Overview exit to finish. Preferences use two columns with scrolling as a
 fallback for small displays.
 
-Temporary `DINGspace fade:` journal messages record owned surface preparation, resize,
-map, Overview waiting, and fade events, including opacity and scale. They diagnose why
-an animation might precede the fade. Startup also hides the owned native Overview previews until Overview
-has completely closed, then restores them for normal Overview use. This addresses the
-separate clone animation, which has been confirmed in a login test. These diagnostics do
-not trace other applications or individual frames.
 
 ## Build and test locally
 
