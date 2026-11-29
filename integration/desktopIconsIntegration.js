@@ -29,10 +29,10 @@
  * Integration class
  *
  * This developer reference can be copied into another GNOME Shell 51 extension
- * to integrate with DINGspace. It allows an extension to notify how much margin
+ * to integrate with Deskspace. It allows an extension to notify how much margin
  * it uses in each side of each monitor.
  *
- * Adapted for GNOME Shell 51 in DINGspace. Keep the upstream BSD license above
+ * Adapted for GNOME Shell 51 in Deskspace. Keep the upstream BSD license above
  * when copying this helper.
  *
  * In the *enable()* function, create a *DesktopIconsUsableAreaClass()*

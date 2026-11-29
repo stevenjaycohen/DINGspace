@@ -108,7 +108,7 @@ class ManageWindow {
         // gives Shell native workspace membership and transition handling.
         this._window.set_type(Meta.WindowType.NORMAL);
         // Keep one native Alt-Tab entry, including when on another workspace.
-        if (this._window.get_title() === 'Desktop')
+        if (this._window.get_title() === 'Deskspace')
             this._window.show_in_window_list();
         else
             this._window.hide_from_window_list();
@@ -199,13 +199,13 @@ class ManageWindow {
                 }
             }
             // This string must match the one at desktopManager.js
-            if (title === 'Desktop' || title.startsWith('Desktop Icons ')) {
+            if (title === 'Deskspace' || title.startsWith('Deskspace Monitor ')) {
                 this._keepAtTop = false;
                 this._showInAllDesktops = false;
                 this._fixed = true;
                 try {
-                    const desktopIndex = title === 'Desktop'
-                        ? Main.layoutManager.primaryIndex : parseInt(title.substring(14).trim()) - 1;
+                    const desktopIndex = title === 'Deskspace'
+                        ? Main.layoutManager.primaryIndex : parseInt(title.substring('Deskspace Monitor '.length).trim()) - 1;
                     const desktopData = this._X11Emulator.getMonitorData(desktopIndex);
                     this._x = desktopData.x + desktopData.windowMarginLeft;
                     this._y = desktopData.y + desktopData.windowMarginTop;
@@ -266,12 +266,12 @@ export class EmulateX11WindowType {
 
     enable() {
         this.holdDesktopWorkspace();
-        console.log('DINGspace: desktop assigned to workspace 1');
+        console.log('Deskspace: desktop assigned to workspace 1');
         global.workspace_manager.connectObject(
             'active-workspace-changed', () => {
                 const onDesktop = global.workspace_manager.get_active_workspace() === this._desktopWorkspace;
                 if (onDesktop !== this._onDesktop) {
-                    console.debug(`DINGspace: ${onDesktop ? 'entering' : 'leaving'} desktop workspace`);
+                    console.debug(`Deskspace: ${onDesktop ? 'entering' : 'leaving'} desktop workspace`);
                     this._onDesktop = onDesktop;
                 }
                 this._syncWorkspaces();
@@ -344,7 +344,7 @@ export class EmulateX11WindowType {
         const workspace = global.workspace_manager.get_workspace_by_index(0);
         if (workspace !== this._desktopWorkspace) {
             this.holdDesktopWorkspace();
-            console.debug('DINGspace: desktop reassigned to workspace 1');
+            console.debug('Deskspace: desktop reassigned to workspace 1');
         }
         for (const window of this._windowList)
             window.customJS_ding.syncWorkspace();

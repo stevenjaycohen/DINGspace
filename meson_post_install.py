@@ -15,7 +15,7 @@ def staged(path):
 if install_extension == 'true':
     directory = staged(extension_dir)
     subprocess.run(['glib-compile-schemas', str(directory / 'schemas')], check=True)
-    if extension_uuid != 'dingspace@stevenjaycohen.com' or extension_name != 'DINGspace':
+    if extension_uuid != 'deskspace@stevenjaycohen.com' or extension_name != 'Deskspace':
         metadata_path = directory / 'metadata.json'
         metadata = json.loads(metadata_path.read_text())
         metadata.update(uuid=extension_uuid, name=extension_name)

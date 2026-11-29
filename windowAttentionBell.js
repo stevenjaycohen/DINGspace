@@ -28,7 +28,7 @@ export class WindowAttentionBell {
         const window = source._window;
         if (!(window instanceof Meta.Window)) {
             if (!this._warned) {
-                console.warn('DINGspace: unknown attention source; keeping normal notification banners');
+                console.warn('Deskspace: unknown attention source; keeping normal notification banners');
                 this._warned = true;
             }
             return;
@@ -77,7 +77,7 @@ export class WindowAttentionBell {
             notification.urgency = MessageTray.Urgency.NORMAL;
             this._forgetWindow(window);
             if (!this._warned) {
-                console.warn(`DINGspace: unable to play attention bell: ${error.message}`);
+                console.warn(`Deskspace: unable to play attention bell: ${error.message}`);
                 this._warned = true;
             }
         }

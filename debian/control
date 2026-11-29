@@ -1,4 +1,4 @@
-Source: gnome-shell-extension-dingspace
+Source: gnome-shell-extension-deskspace
 Section: gnome
 Priority: optional
 Maintainer: Sergio Costas Rodriguez <rastersoft@gmail.com>
@@ -11,12 +11,12 @@ Build-Depends: debhelper-compat (= 13),
                libglib2.0-dev,
                pkgconf
 Standards-Version: 4.7.0
-Homepage: https://github.com/stevenjaycohen/DINGspace
-Vcs-Git: https://github.com/stevenjaycohen/DINGspace.git
-Vcs-Browser: https://github.com/stevenjaycohen/DINGspace
+Homepage: https://github.com/stevenjaycohen/deskspace
+Vcs-Git: https://github.com/stevenjaycohen/deskspace.git
+Vcs-Browser: https://github.com/stevenjaycohen/deskspace
 Rules-Requires-Root: no
 
-Package: gnome-shell-extension-dingspace
+Package: gnome-shell-extension-deskspace
 Architecture: all
 Depends: gir1.2-gnomeautoar-0.1,
          gir1.2-gnomedesktop-4.0,

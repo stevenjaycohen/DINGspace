@@ -1,4 +1,4 @@
-project('dingspace',
+project('deskspace',
   version: '50',
   license: 'GPL3',
   meson_version: '>=1.1'
@@ -15,14 +15,14 @@ extension_uuid = get_option('extension_uuid')
 extension_name = get_option('extension_name')
 
 extensions_dir = join_paths(prefix, 'share', 'gnome-shell', 'extensions', extension_uuid)
-application_dir = join_paths(datadir, 'dingspace')
+application_dir = join_paths(datadir, 'deskspace')
 install_extension = get_option('install_extension')
 install_app = get_option('install_app')
-assert(install_extension or install_app, 'Select at least one DINGspace component')
+assert(install_extension or install_app, 'Select at least one Deskspace component')
 
 # Shell uses the GApplication ID to display Desktop in the native app switcher.
 if install_app
-install_data('com.stevenjaycohen.dingspace.desktop',
+install_data('com.stevenjaycohen.deskspace.desktop',
   install_dir: join_paths(datadir, 'applications'))
 install_data(['backend.json', 'backendProtocol.js', 'BACKEND_INTERFACE.md', 'COPYING'], install_dir: application_dir)
 endif

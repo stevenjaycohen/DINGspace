@@ -45,7 +45,7 @@ import {OverviewBackground} from './overviewBackground.js';
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var DesktopManager = class {
     constructor(mainApp, dbusManager, desktopList, codePath, asDesktop, primaryIndex) {
@@ -246,7 +246,7 @@ export var DesktopManager = class {
             DesktopIconsUtil.trySpawn(null, ['nautilus', '--version']);
         } catch {
             this._errorWindow = new ShowErrorPopup.ShowErrorPopup(_('Nautilus File Manager not found'),
-                _('The Nautilus File Manager is mandatory to work with Desktop Icons NG.'),
+                _('The Nautilus File Manager is mandatory to work with Deskspace.'),
                 true);
         }
         this._pendingDropFiles = {};
@@ -389,9 +389,9 @@ export var DesktopManager = class {
             if (this._asDesktop) {
                 // this name must match the one used in emulateX11WindowType
                 desktopName = desktop.monitorIndex === this._primaryIndex
-                    ? 'Desktop' : `Desktop Icons ${desktop.monitorIndex + 1}`;
+                    ? 'Deskspace' : `Deskspace Monitor ${desktop.monitorIndex + 1}`;
             } else {
-                desktopName = `DING ${desktop.monitorIndex + 1}`;
+                desktopName = `Deskspace test ${desktop.monitorIndex + 1}`;
             }
             this._desktops.push(new DesktopGrid.DesktopGrid(this, desktopName, desktop, this._asDesktop));
         }

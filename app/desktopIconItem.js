@@ -36,7 +36,7 @@ import * as SignalManager from './signalManager.js';
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var desktopIconItem = class desktopIconItem extends SignalManager.SignalManager {
     constructor(desktopManager, fileExtra) {

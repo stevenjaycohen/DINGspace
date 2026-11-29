@@ -21,7 +21,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 // Adapted from Maximize Window Into New Workspace, installed version 5.
 // https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace
-// This integrated copy is maintained by DINGspace; preserve the GPL notice above.
+// This integrated copy is maintained by Deskspace; preserve the GPL notice above.
 export class MaximizeWorkspaceBehavior {
     constructor(settings = null) {
         this._desktopSettings = settings;

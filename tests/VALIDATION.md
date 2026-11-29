@@ -1,14 +1,37 @@
 # Packaging and integration validation — 2026-11-29
 
+## Deskspace rename
+
+The visible name and project identity now use **Deskspace**: extension UUID
+`deskspace@stevenjaycohen.com`, application ID `com.stevenjaycohen.deskspace`, schema
+`org.gnome.shell.extensions.deskspace`, and `/org/gnome/shell/extensions/deskspace/`.
+The launcher, entry point, translation domain, private data directory, D-Bus paths,
+repository URL, package names, and archives use `deskspace` as well. The actual Desktop
+folder is unchanged. Backend interface 2 rejects mismatched components. Upstream DING
+and feature credits remain intact. There is no migration or recognition of old installs.
+
+Rename verification passed:
+
+- 98 JavaScript model tests and 11 installer tests.
+- 24 native assertions with two virtual monitors and workspaces on all monitors.
+- 24 native assertions with two virtual monitors and workspaces on the primary only.
+- Syntax checks for all 40 JavaScript runtime/probe files, Python syntax checks, and
+  targeted undefined-name linting.
+- Frontend ZIP inspection: 18 entries, matching current source, with the new identity
+  and no old-name references, application payload, or compiled schema cache.
+- Application archive: 70 payload fingerprints verified; its installer completed a
+  clean installation in a disposable prefix with the new launcher, entry point,
+  manifest, schemas, and `deskspace.mo` translations.
+
 Items 1–18 are implemented. Item 19 has automated native coverage and still requires
 the manual checks below. Item 20's installation documentation and review notes are updated.
 
 ## Passed
 
-- 98 JavaScript regression tests and 12 Python installer tests.
+- 98 JavaScript regression tests and 11 Python installer tests.
 - Staged component builds and installation from both release artifacts.
-- Migration from the previous published bundle into an isolated prefix, including
-  removal of the old bundled app and preservation of the original DING sentinel.
+- Clean installation into an isolated prefix, preservation of the original DING
+  sentinel, and removal of obsolete files owned by Deskspace's installation manifest.
 - Customized descriptor preservation, modified-file refusal, payload integrity,
   app-only upgrades, and rollback after schema compilation failure.
 - Preferences model checks without a running backend, including dependency errors
@@ -38,11 +61,11 @@ Files maximization/fullscreen/restore, manually moved Files, ordinary app separa
 dynamic workspace retention, disable/re-enable, and preferences with the extension disabled.
 It observes window state; it does not compare screenshots or simulate physical input.
 
-Final-source results:
+Workspace integration coverage:
 
 | Configuration | Native assertions |
 | --- | --- |
-| One virtual monitor | 24/24 passed |
+| One virtual monitor (before the full identity rename) | 24/24 passed |
 | Two virtual monitors, workspaces on primary only | 24/24 passed |
 | Two virtual monitors, workspaces on all monitors | 24/24 passed |
 
@@ -101,7 +124,7 @@ These are required before calling the complete integration matrix verified:
 
 ## Item 20: documentation and review preparation
 
-The README explains the two-part installation, migration, shared icon-position metadata,
+The README explains the two-part installation, shared icon-position metadata,
 Desktop Settings, and the workspace features in user-facing language. CONTRIBUTING describes
 component builds, tests, artifacts, identity ownership, and the review-facing architecture.
 `BACKEND_INTERFACE.md` records the compatibility and launch contract. Upstream and feature

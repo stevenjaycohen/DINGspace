@@ -7,7 +7,7 @@ app/desktopIconItem.js
 app/desktopIconsUtil.js
 app/desktopManager.js
 app/desktopMenu.js
-app/ding.js
+app/deskspace.js
 emulateX11WindowType.js
 app/enums.js
 extension.js
@@ -24,4 +24,4 @@ app/stackItem.js
 app/templatesScriptsManager.js
 app/thumbnails.js
 visibleArea.js
-schemas/org.gnome.shell.extensions.dingspace.gschema.xml
+schemas/org.gnome.shell.extensions.deskspace.gschema.xml

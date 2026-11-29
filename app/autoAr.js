@@ -34,10 +34,10 @@ import * as Prefs from './preferences.js';
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var AutoAr = GObject.registerClass({
-    GTypeName: 'DINGspaceArchiveOperations',
+    GTypeName: 'DeskspaceArchiveOperations',
     Signals: {'progress-elements-changed': {param_types: [GObject.TYPE_INT]}},
 }, class AutoAr extends GObject.Object {
     constructor(desktopManager) {

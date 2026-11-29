@@ -27,7 +27,7 @@ import * as PrefsWindow from './prefswindow.js';
 
 import Gettext from 'gettext';
 
-var _ = Gettext.domain('ding').gettext;
+var _ = Gettext.domain('deskspace').gettext;
 
 export var nautilusSettings;
 export var nautilusCompression;
@@ -87,7 +87,7 @@ export function showPreferences() {
     prefsWindow.connect('close-request', () => {
         prefsWindow = null;
     });
-    prefsWindow.set_title(_('Desktop Settings'));
+    prefsWindow.set_title(_('Deskspace Settings'));
     DesktopIconsUtil.windowHidePagerTaskbarModal(prefsWindow, true);
     const frame = PrefsWindow.preferencesFrame(desktopSettings, nautilusSettings, gtkSettings);
     const scroll = new Gtk.ScrolledWindow({

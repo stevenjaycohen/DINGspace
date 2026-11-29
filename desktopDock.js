@@ -2,7 +2,7 @@
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const DESKTOP_APP_ID = 'com.stevenjaycohen.dingspace.desktop';
+const DESKTOP_APP_ID = 'com.stevenjaycohen.deskspace.desktop';
 
 // GNOME 51 dash adapter: observe its item container without overriding methods
 // or changing application/window identity, which also controls Alt-Tab.
@@ -16,7 +16,7 @@ export class DesktopDock {
         this._dash = Main.overview.dash;
         this._box = this._dash?._box;
         if (!this._box) {
-            console.warn('DINGspace: native dash unavailable; dock icon filtering skipped');
+            console.warn('Deskspace: native dash unavailable; dock icon filtering skipped');
             return;
         }
         this._box.connectObject(

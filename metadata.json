@@ -1,10 +1,10 @@
 {
-    "description": "A spatial Desktop on the first GNOME workspace, based on Desktop Icons NG (DING).",
-    "name": "DINGspace",
+    "description": "The workspace for your Desktop. A spatial desktop on the first GNOME workspace, based on Desktop Icons NG (DING).",
+    "name": "Deskspace",
     "shell-version": [
         "51"
     ],
-    "uuid": "dingspace@stevenjaycohen.com",
-    "settings-schema": "org.gnome.shell.extensions.dingspace",
-    "url": "https://github.com/stevenjaycohen/DINGspace"
+    "uuid": "deskspace@stevenjaycohen.com",
+    "settings-schema": "org.gnome.shell.extensions.deskspace",
+    "url": "https://github.com/stevenjaycohen/deskspace"
 }

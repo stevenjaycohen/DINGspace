@@ -38,7 +38,7 @@ export class DesktopFade {
 
     _watchWindow(window) {
         // The Wayland toplevel can exist before GTK sends its Desktop title.
-        // Only observe windows already authenticated by DINGspace's manager.
+        // Only observe windows already authenticated by Deskspace's manager.
         if (!window.customJS_ding || this._windows.has(window))
             return;
         this._windows.add(window);

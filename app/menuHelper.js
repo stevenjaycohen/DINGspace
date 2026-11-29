@@ -24,7 +24,7 @@ import * as Prefs from './preferences.js';
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var MenuHelper = class {
     constructor(desktopManager, mainApp) {

@@ -178,7 +178,7 @@ export class WorkspaceBehaviors {
             else
                 component.behavior.disable();
             component.running = shouldRun;
-            console.debug(`DINGspace: ${component.key} ${shouldRun ? 'enabled' : 'disabled'}`);
+            console.debug(`Deskspace: ${component.key} ${shouldRun ? 'enabled' : 'disabled'}`);
         }
     }
 

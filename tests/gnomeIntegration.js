@@ -14,10 +14,10 @@ const delay = milliseconds => new Promise(resolve => GLib.timeout_add(GLib.PRIOR
     return GLib.SOURCE_REMOVE;
 }));
 const windows = () => global.get_window_actors().map(actor => actor.meta_window);
-const desktop = () => windows().find(window => window.get_gtk_application_id() === 'com.stevenjaycohen.dingspace' &&
-    window.get_title() === 'Desktop');
-const surfaces = () => windows().filter(window => window.get_gtk_application_id() === 'com.stevenjaycohen.dingspace' &&
-    window.get_title()?.startsWith('Desktop'));
+const desktop = () => windows().find(window => window.get_gtk_application_id() === 'com.stevenjaycohen.deskspace' &&
+    window.get_title() === 'Deskspace');
+const surfaces = () => windows().filter(window => window.get_gtk_application_id() === 'com.stevenjaycohen.deskspace' &&
+    (window.get_title() === 'Deskspace' || window.get_title()?.startsWith('Deskspace Monitor ')));
 
 async function command(argv) {
     const process = Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE);
@@ -74,7 +74,7 @@ export async function run() {
         const empty = global.workspace_manager.get_workspace_by_index(1);
         check('Desktop starts on workspace 1', desktop().get_workspace() === first);
         check('primary desktop is not sticky', !desktop().is_on_all_workspaces());
-        check('one desktop surface per virtual monitor', surfaces().length === Number(GLib.getenv('DINGSPACE_TEST_MONITORS')));
+        check('one desktop surface per virtual monitor', surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
         events.push(state('before right navigation'));
         Main.wm.actionMoveWorkspace(empty);
         await delay(1200);
@@ -82,7 +82,7 @@ export async function run() {
         check('Overview opens over the selected empty workspace', Main.overview.visible &&
             global.workspace_manager.get_active_workspace() === empty &&
             Math.abs(state('selection').overviewWorkspace - empty.index()) < 0.01);
-        if (GLib.getenv('DINGSPACE_TEST_CASE') === 'reproduce')
+        if (GLib.getenv('DESKSPACE_TEST_CASE') === 'reproduce')
             return;
         // Regression: dismissing Overview must not immediately reopen it.
         Main.overview.hide();
@@ -100,7 +100,7 @@ export async function run() {
         await delay(800);
         check('rapid back-and-forth navigation respects the final workspace', !Main.overview.visible &&
             global.workspace_manager.get_active_workspace() === first);
-        const settings = Main.extensionManager.lookup('dingspace@stevenjaycohen.com').stateObj.data.settings;
+        const settings = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj.data.settings;
         settings.set_boolean('overview-on-empty-workspace', false);
         Main.wm.actionMoveWorkspace(empty);
         await delay(800);
@@ -111,7 +111,7 @@ export async function run() {
         await delay(600);
         check('native Desktop activation returns to workspace 1', global.workspace_manager.get_active_workspace() === first);
         check('Desktop remains in native Alt-Tab', global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).includes(desktop()));
-        await command(['nautilus', '--new-window', GLib.getenv('DINGSPACE_TEST_DESKTOP')]);
+        await command(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')]);
         const files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
         await delay(600);
         check('first Files window opens on Desktop', files.get_workspace() === first);
@@ -136,8 +136,8 @@ export async function run() {
         files.unmaximize();
         Main.activateWindow(desktop());
         await delay(600);
-        Gio.Subprocess.new(['gjs', '-m', GLib.getenv('DINGSPACE_TEST_WINDOW_SCRIPT')], Gio.SubprocessFlags.NONE);
-        const app = await waitFor(() => windows().find(window => window.get_title() === 'DINGspace integration window'));
+        Gio.Subprocess.new(['gjs', '-m', GLib.getenv('DESKSPACE_TEST_WINDOW_SCRIPT')], Gio.SubprocessFlags.NONE);
+        const app = await waitFor(() => windows().find(window => window.get_title() === 'Deskspace integration window'));
         await delay(600);
         check('ordinary test app starts alongside Desktop', app.get_workspace() === desktop().get_workspace());
         app.maximize();
@@ -152,28 +152,28 @@ export async function run() {
         files.delete(global.get_current_time());
         await delay(800);
         check('dynamic workspaces retain Desktop as workspace 1 after apps close', desktop().get_workspace().index() === 0);
-        await command(['gnome-extensions', 'disable', 'dingspace@stevenjaycohen.com']);
+        await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
         await waitFor(() => surfaces().length === 0);
         check('disable removes all owned desktop windows', surfaces().length === 0);
-        await command(['gnome-extensions', 'prefs', 'dingspace@stevenjaycohen.com']);
-        const preferences = await waitFor(() => windows().find(window => window.get_title() === 'Desktop Settings'));
+        await command(['gnome-extensions', 'prefs', 'deskspace@stevenjaycohen.com']);
+        const preferences = await waitFor(() => windows().find(window => window.get_title() === 'Deskspace Settings'));
         await delay(600);
-        check('Desktop Settings opens while DINGspace is disabled', preferences.get_title() === 'Desktop Settings' && surfaces().length === 0);
+        check('Deskspace Settings opens while Deskspace is disabled', preferences.get_title() === 'Deskspace Settings' && surfaces().length === 0);
         preferences.delete(global.get_current_time());
-        await command(['gnome-extensions', 'enable', 'dingspace@stevenjaycohen.com']);
+        await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
         await waitFor(desktop);
         await delay(600);
         check('re-enable restores Desktop on workspace 1', desktop().get_workspace().index() === 0);
-        check('Start on Desktop completes when re-enabled from another workspace',
+        check('Start on Deskspace completes when re-enabled from another workspace',
             global.workspace_manager.get_active_workspace_index() === 0 && !Main.overview.visible);
-        await waitFor(() => surfaces().length === Number(GLib.getenv('DINGSPACE_TEST_MONITORS')));
-        check('all monitor surfaces return after re-enable', surfaces().length === Number(GLib.getenv('DINGSPACE_TEST_MONITORS')));
+        await waitFor(() => surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
+        check('all monitor surfaces return after re-enable', surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
     } catch (error) {
         checks.push({name: 'probe error', passed: false, error: error.message, stack: error.stack});
     } finally {
         for (const [object, id] of connections)
             object.disconnect(id);
-        Gio.File.new_for_path(GLib.getenv('DINGSPACE_TEST_RESULTS')).replace_contents(
+        Gio.File.new_for_path(GLib.getenv('DESKSPACE_TEST_RESULTS')).replace_contents(
             new TextEncoder().encode(JSON.stringify({checks, events}, null, 2)), null, false,
             Gio.FileCreateFlags.REPLACE_DESTINATION, null);
     }

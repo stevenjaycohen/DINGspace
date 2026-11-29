@@ -25,7 +25,7 @@ import * as DesktopIconsUtil from './desktopIconsUtil.js';
 import Gettext from 'gettext';
 import * as SignalManager from './signalManager.js';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 const RENAME_ENTRY_MIN_CHARS = 30;
 const RENAME_ENTRY_MAX_CHARS = 50;

@@ -17,10 +17,10 @@ from installer import UUID, build, payload_manifest
 def artifacts(source, output, replace=False):
     output.mkdir(parents=True, exist_ok=True)
     frontend = output / f'{UUID}.zip'
-    application = output / 'dingspace-desktop.tar.gz'
+    application = output / 'deskspace-desktop.tar.gz'
     if not replace and any(path.exists() for path in (frontend, application)):
         raise ValueError('An archive already exists; use --replace to rebuild it.')
-    with tempfile.TemporaryDirectory(prefix='.dingspace-release-', dir=source) as directory:
+    with tempfile.TemporaryDirectory(prefix='.deskspace-release-', dir=source) as directory:
         workspace = Path(directory)
         payload = build(source, workspace)
         extension = payload / f'share/gnome-shell/extensions/{UUID}'
@@ -41,7 +41,6 @@ def artifacts(source, output, replace=False):
                 archive.add(payload / name, arcname=name, recursive=False)
             for path, name in [(manifest_path, 'payload.json'),
                                (source / 'packaging/installer.py', 'install.py'),
-                               (source / 'packaging/legacy-layout.json', 'legacy-layout.json'),
                                (source / 'COPYING', 'COPYING'),
                                (source / 'BACKEND_INTERFACE.md', 'BACKEND_INTERFACE.md')]:
                 archive.add(path, arcname=name, recursive=False)

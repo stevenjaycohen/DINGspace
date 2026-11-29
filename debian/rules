@@ -4,9 +4,9 @@
 	dh $@
 
 execute_after_dh_install:
-	dh_apparmor --profile-name=dingspace@stevenjaycohen.com
+	dh_apparmor --profile-name=deskspace@stevenjaycohen.com
 
 override_dh_fixperms:
-	dh_fixperms -XcreateThumbnail.js -Xding.js
+	dh_fixperms -XcreateThumbnail.js -Xdeskspace.js
 
 override_dh_gnome_clean:

@@ -41,10 +41,10 @@ export var RemoteFileOperations;
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 const ProxyManager = GObject.registerClass({
-    GTypeName: 'DINGspaceProxyManager',
+    GTypeName: 'DeskspaceProxyManager',
     Signals: {'changed-status': {param_types: [GObject.TYPE_BOOLEAN]}},
 }, class ProxyManager extends GObject.Object {
     /*
@@ -74,8 +74,8 @@ const ProxyManager = GObject.registerClass({
         if (typeof programNeeded === 'string') {
             // if 'programNeeded' is a string, create a generic message for the notification.
             this._programNeeded = [
-                _('"{programName}" is needed for Desktop Icons').replace('{programName}', programNeeded),
-                _('For this functionality to work in Desktop Icons, you must install "{programName}" in your system.').replace('{programName}', programNeeded),
+                _('"{programName}" is needed for Deskspace').replace('{programName}', programNeeded),
+                _('For this functionality to work in Deskspace, you must install "{programName}" in your system.').replace('{programName}', programNeeded),
                 programNeeded,
             ];
         } else {
@@ -208,7 +208,7 @@ const ProxyManager = GObject.registerClass({
 
 
 const DBusManager = GObject.registerClass({
-    GTypeName: 'DINGspaceDBusManager',
+    GTypeName: 'DeskspaceDBusManager',
     Signals: {'changed-availability-local': {}, 'changed-availability-system': {}},
 }, class DBusManager extends GObject.Object {
     /*
@@ -444,7 +444,7 @@ const DBusManager = GObject.registerClass({
          * The notification interface in GLib.Application requires a .desktop file, which
          * we can't have, so we must use directly the Notification DBus interface
          */
-        this._notifyProxy.NotifyRemote('Desktop Icons', 0, '', header, text, [], {}, -1, () => {});
+        this._notifyProxy.NotifyRemote('Deskspace', 0, '', header, text, [], {}, -1, () => {});
     }
 });
 
@@ -1035,8 +1035,8 @@ export function init(mainApp) {
 
     extensionControl = Gio.DBusActionGroup.get(
         Gio.DBus.session,
-        'com.stevenjaycohen.dingspace.extension',
-        '/com/stevenjaycohen/dingspace/extension/control'
+        'com.stevenjaycohen.deskspace.extension',
+        '/com/stevenjaycohen/deskspace/extension/control'
     );
 
     return dbusManagerObject;

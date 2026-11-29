@@ -17,19 +17,19 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def child(workspace):
-    prefix = workspace / 'stage/dingspace'
-    uuid = 'dingspace@stevenjaycohen.com'
+    prefix = workspace / 'stage/deskspace'
+    uuid = 'deskspace@stevenjaycohen.com'
     subprocess.run(['gsettings', 'set', 'org.gnome.shell', 'enabled-extensions', f"['{uuid}']"], check=True)
     subprocess.run(['gsettings', 'set', 'org.gnome.mutter', 'workspaces-only-on-primary',
-                    os.environ['DINGSPACE_TEST_PRIMARY_ONLY']], check=True)
+                    os.environ['DESKSPACE_TEST_PRIMARY_ONLY']], check=True)
     for key, value in [('show-home', 'false'), ('show-trash', 'false'), ('show-volumes', 'false'),
                        ('show-network-volumes', 'false'), ('desktop-fade-duration', '0.1')]:
-        subprocess.run(['gsettings', '--schemadir', str(prefix / 'share/dingspace/schemas'),
-                        'set', 'org.gnome.shell.extensions.dingspace', key, value], check=True)
+        subprocess.run(['gsettings', '--schemadir', str(prefix / 'share/deskspace/schemas'),
+                        'set', 'org.gnome.shell.extensions.deskspace', key, value], check=True)
     with (workspace / 'shell.log').open('w') as log:
         command = ['gnome-shell', '--wayland', '--headless', '--no-x11', '--force-animations',
                    '--wayland-display=ds-test', '--virtual-monitor=1600x1000']
-        if os.environ['DINGSPACE_TEST_MONITORS'] == '2':
+        if os.environ['DESKSPACE_TEST_MONITORS'] == '2':
             command.append('--virtual-monitor=1280x800')
         shell = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -48,18 +48,18 @@ def child(workspace):
 
 def run(case, monitors, report, all_monitor_workspaces):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    with tempfile.TemporaryDirectory(prefix='.dingspace-test-', dir=REPO) as directory, \
+    with tempfile.TemporaryDirectory(prefix='.deskspace-test-', dir=REPO) as directory, \
             tempfile.TemporaryDirectory(prefix='.dsr-', dir=REPO) as runtime:
         workspace = Path(directory)
         with (workspace / 'build.log').open('w') as log:
             # The same build path used by both release artifacts, isolated with DESTDIR.
             builddir = workspace / 'build'
-            for command in [['meson', 'setup', str(builddir), str(REPO), '--prefix=/dingspace'],
+            for command in [['meson', 'setup', str(builddir), str(REPO), '--prefix=/deskspace'],
                             ['meson', 'compile', '-C', str(builddir)],
                             ['meson', 'install', '-C', str(builddir), '--destdir', str(workspace / 'stage'), '--no-rebuild']]:
                 subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
-        prefix = workspace / 'stage/dingspace'
-        entry = prefix / 'share/gnome-shell/extensions/dingspace@stevenjaycohen.com/extension.js'
+        prefix = workspace / 'stage/deskspace'
+        entry = prefix / 'share/gnome-shell/extensions/deskspace@stevenjaycohen.com/extension.js'
         entry.write_text(entry.read_text() + f"\nimport('{(REPO / 'tests/gnomeIntegration.js').as_uri()}').then(probe => probe.run());\n")
         config = workspace / 'config'
         config.mkdir()
@@ -69,12 +69,12 @@ def run(case, monitors, report, all_monitor_workspaces):
             (workspace / name).mkdir()
         (config / 'user-dirs.dirs').write_text(''.join(
             f'XDG_{key}_DIR="{workspace / name}"\n' for key, name in zip(names, directories)))
-        (workspace / 'Desktop/test-file.txt').write_text('Disposable DINGspace integration test.\n')
+        (workspace / 'Desktop/test-file.txt').write_text('Disposable Deskspace integration test.\n')
         test_script = workspace / 'window.js'
         test_script.write_text('''import Gtk from 'gi://Gtk?version=4.0';
-const app = new Gtk.Application({application_id: 'com.stevenjaycohen.dingspace.IntegrationTest'});
+const app = new Gtk.Application({application_id: 'com.stevenjaycohen.deskspace.IntegrationTest'});
 app.connect('activate', () => {
-    const window = new Gtk.ApplicationWindow({application: app, title: 'DINGspace integration window',
+    const window = new Gtk.ApplicationWindow({application: app, title: 'Deskspace integration window',
         default_width: 640, default_height: 480});
     window.present();
 });
@@ -84,10 +84,10 @@ app.run([]);
                    XDG_DATA_HOME=str(prefix / 'share'), XDG_DATA_DIRS=f'{prefix}/share:/usr/local/share:/usr/share',
                    XDG_CACHE_HOME=str(workspace / 'cache'), XDG_STATE_HOME=str(workspace / 'state'),
                    XDG_RUNTIME_DIR=runtime, WAYLAND_DISPLAY='ds-test', LIBGL_ALWAYS_SOFTWARE='1',
-                   DINGSPACE_TEST_RESULTS=str(workspace / 'results.json'), DINGSPACE_TEST_CASE=case,
-                   DINGSPACE_TEST_MONITORS=str(monitors), DINGSPACE_TEST_DESKTOP=str(workspace / 'Desktop'),
-                   DINGSPACE_TEST_PRIMARY_ONLY='false' if all_monitor_workspaces else 'true',
-                   DINGSPACE_TEST_WINDOW_SCRIPT=str(test_script))
+                   DESKSPACE_TEST_RESULTS=str(workspace / 'results.json'), DESKSPACE_TEST_CASE=case,
+                   DESKSPACE_TEST_MONITORS=str(monitors), DESKSPACE_TEST_DESKTOP=str(workspace / 'Desktop'),
+                   DESKSPACE_TEST_PRIMARY_ONLY='false' if all_monitor_workspaces else 'true',
+                   DESKSPACE_TEST_WINDOW_SCRIPT=str(test_script))
         env.pop('DISPLAY', None)
         with (workspace / 'session.log').open('w') as log:
             process = subprocess.Popen(['dbus-run-session', '--', sys.executable, '-B', str(Path(__file__).resolve()),

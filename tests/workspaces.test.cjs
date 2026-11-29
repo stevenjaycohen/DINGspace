@@ -99,8 +99,8 @@ async function fixture(activeIndex = 1) {
             const exports = mocks[specifier] || (specifier === 'gettext'
                 ? {default: {domain: () => ({gettext: text => text})}} : specifier === './overviewBackground.js'
                 ? {OverviewBackground: class {}} : specifier === './backendProtocol.js'
-                    ? {BACKEND_INTERFACE_VERSION: 1, BACKEND_INCOMPATIBLE_EXIT_STATUS: 78,
-                        BACKEND_APPLICATION_ID: 'com.stevenjaycohen.dingspace'}
+                    ? {BACKEND_INTERFACE_VERSION: 2, BACKEND_INCOMPATIBLE_EXIT_STATUS: 78,
+                        BACKEND_APPLICATION_ID: 'com.stevenjaycohen.deskspace'}
                     : specifier === './desktopApplication.js'
                         ? {findDesktopApplication: async () => ({argv: ['desktop']})} : {default: {}});
             return new vm.SyntheticModule(Object.keys(exports), function () {
@@ -142,7 +142,7 @@ async function fixture(activeIndex = 1) {
         Object.defineProperty(workspace, 'n_windows', {get: () => workspace.list_windows().length});
     }
     class Window extends Signals {
-        constructor(title = 'Desktop', secondary = false, owned = true) {
+        constructor(title = 'Deskspace', secondary = false, owned = true) {
             super();
             Object.assign(this, {id: ++nextWindowId, title, secondary, owned, type: 0, workspace: manager.active,
                 requestedSticky: false, skip_taskbar: false, inhibits: 0, lowered: 0,
@@ -232,7 +232,7 @@ test('primary surface stays on workspace 1 and remains available to native Alt-T
 
 test('secondary surfaces are inhibited immediately until GTK unmaps them', async () => {
     const f = await fixture(0);
-    const secondary = f.add(new f.Window('Desktop Icons 2', true));
+    const secondary = f.add(new f.Window('Deskspace Monitor 2', true));
     assert.equal(secondary.skip_taskbar, true);
     for (const i of [1, 2, 1]) {
         f.switchTo(i);
@@ -268,7 +268,7 @@ test('desktop is repaired after workspace moves, stick, minimize, maximize, and 
 test('stack repair lowers only desktop surfaces and converges with multiple monitors', async () => {
     const f = await fixture(0);
     const primary = f.add(new f.Window());
-    const secondary = f.add(new f.Window('Desktop Icons 2', true));
+    const secondary = f.add(new f.Window('Deskspace Monitor 2', true));
     const app = new f.Window('Editor', false, false);
     f.actors.unshift(f.actors.pop());
     f.display.emit('restacked');
@@ -292,7 +292,7 @@ test('workspace reorder follows index 0 without moving application windows', asy
 
 test('ownership gate and auxiliary DING dialogs retain upstream behavior', async () => {
     const f = await fixture(0);
-    const foreign = f.add(new f.Window('Desktop', false, false));
+    const foreign = f.add(new f.Window('Deskspace', false, false));
     assert.equal(foreign.customJS_ding, undefined);
     const dialog = f.add(new f.Window('Settings  '));
     assert.equal(dialog.above, true);
@@ -303,7 +303,7 @@ test('ownership gate and auxiliary DING dialogs retain upstream behavior', async
 test('disable removes handlers, positioning sources, and owned inhibition; re-enable works', async () => {
     const f = await fixture();
     const primary = f.add(new f.Window());
-    const secondary = f.add(new f.Window('Desktop Icons 2', true));
+    const secondary = f.add(new f.Window('Deskspace Monitor 2', true));
     f.emulator.disable();
     assert.equal(f.manager.signals.size, 0);
     assert.equal(f.display.signals.size, 0);
@@ -516,7 +516,7 @@ test('first Files window activates Desktop even on an implicitly sticky secondar
     behavior.disable();
 });
 
-test('Open Files on Desktop toggles live without moving existing browser windows', async () => {
+test('Open Files on Deskspace toggles live without moving existing browser windows', async () => {
     const f = await behaviorsFixture(2);
     const controller = new f.WorkspaceBehaviors(f.settings);
     controller.enable();
@@ -1190,7 +1190,7 @@ test('disable while application discovery is pending prevents a late desktop lau
     assert.equal(launches, 0);
 });
 
-test('Start on Desktop activates workspace 1 and leaves Overview once after Desktop maps', async () => {
+test('Start on Deskspace activates workspace 1 and leaves Overview once after Desktop maps', async () => {
     const f = await startupFixture(true);
     f.Main.overview.visible = true;
     f.extension._applyStartupView(new f.Window('Files', false, false));
@@ -1203,7 +1203,7 @@ test('Start on Desktop activates workspace 1 and leaves Overview once after Desk
     assert.equal(f.activations(), 1, 'relaunch and later maps do not reset the user view');
 });
 
-test('Start on Desktop off opens Overview without moving applications or workspaces', async () => {
+test('Start on Deskspace off opens Overview without moving applications or workspaces', async () => {
     const f = await startupFixture(false);
     const workspace = f.manager.active;
     const desktop = f.add(new f.Window());
@@ -1223,7 +1223,7 @@ async function fadeFixture(waitForOverview = () => false) {
         'resource:///org/gnome/shell/ui/main.js': f.Main,
     });
     const fade = new DesktopFade(waitForOverview);
-    const actor = (title = 'Desktop', owned = true) => {
+    const actor = (title = 'Deskspace', owned = true) => {
         const window = new f.Window(title, false, owned);
         const item = Object.assign(new Signals(), {
             meta_window: window, opacity: 255, scale_x: 1, scale_y: 1,
@@ -1248,7 +1248,7 @@ test('desktop fade waits for the GTK title to identify the authenticated desktop
     const actor = f.actor('');
     f.windowGroup.emit('child-added', actor);
     assert.equal(f.skipped.length, 0);
-    actor.meta_window.title = 'Desktop';
+    actor.meta_window.title = 'Deskspace';
     actor.meta_window.emit('notify::title');
     assert.equal(f.skipped.length, 1);
     f.windowManager.emit('map', actor);
@@ -1265,7 +1265,7 @@ test('login fade starts after Overview closes, including secondary desktop surfa
     const primary = f.actor();
     f.windowManager.emit('map', primary);
     pending = false;
-    const secondary = f.actor('Desktop Icons 2');
+    const secondary = f.actor('Deskspace Monitor 2');
     f.windowManager.emit('map', secondary);
     for (const actor of [primary, secondary]) {
         assert.equal(actor.opacity, 0);
@@ -1345,7 +1345,7 @@ test('desktop fade reads fractional and maximum durations for each new surface',
     f.windowManager.emit('map', first);
     assert.equal(first.animation.duration, 100);
     seconds = 5;
-    const second = f.actor('Desktop Icons 2');
+    const second = f.actor('Deskspace Monitor 2');
     f.windowManager.emit('map', second);
     assert.equal(second.animation.duration, 5000);
     assert.equal(first.animation.duration, 100, 'an existing fade keeps its selected duration');
@@ -1356,7 +1356,7 @@ test('desktop fade leaves ordinary apps, foreign windows, dialogs and existing d
     const f = await fadeFixture();
     const existing = f.actor();
     f.fade.enable();
-    for (const actor of [existing, f.actor('Files', false), f.actor('Desktop', false), f.actor('Settings')]) {
+    for (const actor of [existing, f.actor('Files', false), f.actor('Deskspace', false), f.actor('Settings')]) {
         f.windowGroup.emit('child-added', actor);
         f.windowManager.emit('map', actor);
         assert.equal(actor.animation, undefined);
@@ -1413,7 +1413,7 @@ async function dockFixture() {
     });
     const box = new Actor();
     const favorite = item('org.gnome.Nautilus.desktop');
-    const desktop = item('com.stevenjaycohen.dingspace.desktop');
+    const desktop = item('com.stevenjaycohen.deskspace.desktop');
     const separator = new Actor();
     box.children = [favorite, separator, desktop];
     f.Main.overview.dash = {_box: box, _separator: separator};
@@ -1436,7 +1436,7 @@ test('dock hides only Desktop and its empty separator, without changing the appl
     assert.equal(f.desktop.visible, false);
     assert.equal(f.favorite.visible, true);
     assert.equal(f.separator.visible, false);
-    assert.equal(f.desktop.child._delegate.app.get_id(), 'com.stevenjaycohen.dingspace.desktop');
+    assert.equal(f.desktop.child._delegate.app.get_id(), 'com.stevenjaycohen.deskspace.desktop');
     f.desktop.visible = true;
     assert.equal(f.desktop.visible, false, 'keep the icon hidden if the dash shows it again');
     f.dock.disable();
@@ -1453,7 +1453,7 @@ test('dock filters replacement Desktop icons and forgets destroyed actors', asyn
     f.desktop.emit('destroy');
     f.box.children.pop();
     f.box.emit('child-removed', f.desktop);
-    const replacement = f.item('com.stevenjaycohen.dingspace.desktop');
+    const replacement = f.item('com.stevenjaycohen.deskspace.desktop');
     f.box.children.push(replacement);
     f.box.emit('child-added', replacement);
     assert.equal(f.timers.size, 1, 'coalesce dash updates');
@@ -2155,11 +2155,11 @@ async function applicationDiscoveryFixture(installations = {}) {
     const f = await fixture();
     const operations = [];
     const ioError = code => Object.assign(new Error(code), {matches: (_domain, match) => match === code});
-    const manifest = {interface_version: 1, application_id: 'com.stevenjaycohen.dingspace', entry_point: 'app/ding.js'};
+    const manifest = {interface_version: 2, application_id: 'com.stevenjaycohen.deskspace', entry_point: 'app/deskspace.js'};
     const Gio = {
         FileType: {REGULAR: 1}, FileQueryInfoFlags: {NONE: 0}, IOErrorEnum: {NOT_FOUND: 1, CANCELLED: 2},
         File: {new_for_path(path) {
-            const root = path.replace(/\/(backend\.json|app\/ding\.js)$/, '');
+            const root = path.replace(/\/(backend\.json|app\/deskspace\.js)$/, '');
             const data = installations[root];
             return {
                 get_path: () => path,
@@ -2194,26 +2194,26 @@ async function applicationDiscoveryFixture(installations = {}) {
 }
 
 test('application discovery prefers the independently installed user app and passes the interface version', async () => {
-    const f = await applicationDiscoveryFixture({'/user/share/dingspace': {}, '/system/share/dingspace': {}});
+    const f = await applicationDiscoveryFixture({'/user/share/deskspace': {}, '/system/share/deskspace': {}});
     const token = new Cancellable();
     const application = await f.findDesktopApplication(token);
-    assert.equal(application.codePath, '/user/share/dingspace/app');
-    assert.deepEqual([...application.argv], ['/user/share/dingspace/app/ding.js', '-E', '-P',
-        '/user/share/dingspace/app', '--extension-interface', '1']);
+    assert.equal(application.codePath, '/user/share/deskspace/app');
+    assert.deepEqual([...application.argv], ['/user/share/deskspace/app/deskspace.js', '-E', '-P',
+        '/user/share/deskspace/app', '--extension-interface', '2']);
     assert.equal(f.operations.length, 2);
     assert.ok(f.operations.every(operation => operation.token === token));
 });
 
 test('application discovery falls back to an installed system app when no user manifest exists', async () => {
-    const f = await applicationDiscoveryFixture({'/system/share/dingspace': {}});
+    const f = await applicationDiscoveryFixture({'/system/share/deskspace': {}});
     const application = await f.findDesktopApplication(new Cancellable());
-    assert.equal(application.codePath, '/system/share/dingspace/app');
+    assert.equal(application.codePath, '/system/share/deskspace/app');
 });
 
 test('incompatible or unsafe manifests stop discovery instead of selecting another installation', async () => {
-    for (const change of [{interface_version: 2}, {entry_point: '../../other.js'}, {application_id: 'other.app'}]) {
+    for (const change of [{interface_version: 1}, {entry_point: '../../other.js'}, {application_id: 'other.app'}]) {
         const f = await applicationDiscoveryFixture({
-            '/user/share/dingspace': {manifest: change}, '/system/share/dingspace': {},
+            '/user/share/deskspace': {manifest: change}, '/system/share/deskspace': {},
         });
         await assert.rejects(f.findDesktopApplication(new Cancellable()), /incompatible/);
         assert.equal(f.operations.length, 1, 'do not query an executable or silently fall back');
@@ -2222,10 +2222,10 @@ test('incompatible or unsafe manifests stop discovery instead of selecting anoth
 
 test('missing, malformed, incomplete and non-executable applications produce installation guidance', async () => {
     for (const [installations, message] of [
-        [{}, /Install the separate DINGspace desktop application/],
-        [{'/user/share/dingspace': {raw: '{invalid'}}, /Reinstall/],
-        [{'/user/share/dingspace': {missingExecutable: true}}, /Reinstall/],
-        [{'/user/share/dingspace': {executable: false}}, /Reinstall/],
+        [{}, /Install the separate Deskspace desktop application/],
+        [{'/user/share/deskspace': {raw: '{invalid'}}, /Reinstall/],
+        [{'/user/share/deskspace': {missingExecutable: true}}, /Reinstall/],
+        [{'/user/share/deskspace': {executable: false}}, /Reinstall/],
     ]) {
         const f = await applicationDiscoveryFixture(installations);
         await assert.rejects(f.findDesktopApplication(new Cancellable()), message);
@@ -2268,7 +2268,7 @@ test('successful startup selects Desktop before waiting for its map; restarts an
         extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient() {}};
         extension.data.settings = {get_boolean: () => startOnDesktop};
         extension.data.startupViewPending = pending;
-        extension._launchDesktopProcess({argv: ['/installed/app/ding.js', '-E']});
+        extension._launchDesktopProcess({argv: ['/installed/app/deskspace.js', '-E']});
         assert.equal(activations, pending && startOnDesktop ? 1 : 0);
         extension.data.currentProcess.destroy();
     }
@@ -2283,7 +2283,7 @@ test('Wayland launch retains authenticated ownership and stops on interface/inte
         const extension = new f.ExtensionClass({});
         let client;
         extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient(value) { client = value; }};
-        extension._launchDesktopProcess({argv: ['/installed/app/ding.js', '-E']});
+        extension._launchDesktopProcess({argv: ['/installed/app/deskspace.js', '-E']});
         if (status !== 1)
             assert.ok(client.query_window_belongs_to({}), 'ownership uses the launched Meta.WaylandClient');
         f.completeWait();
@@ -2304,7 +2304,7 @@ test('a spawn failure releases the launcher and reports the dependency instead o
     f.setSpawnError(new Error('invalid executable'));
     const extension = new f.ExtensionClass({});
     extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient() {}};
-    extension._launchDesktopProcess({argv: ['/broken/app/ding.js', '-E']});
+    extension._launchDesktopProcess({argv: ['/broken/app/deskspace.js', '-E']});
     assert.equal(extension.data.currentProcess, null);
     assert.equal(f.notifications.length, 1);
     assert.equal(f.timers.size, 0);
@@ -2438,8 +2438,8 @@ test('uninstalled integration reference sends margins under its owner UUID and c
         uuid: '130cbc66-235c-4bd6-8571-98d2d8bba5e2',
         setMarginsForExtension: (uuid, margins) => reservations.push({uuid, margins}),
     }}};
-    f.Main.extensionManager.extensions.set('dingspace', extension);
-    f.Main.extensionManager.getUuids = () => ['dingspace'];
+    f.Main.extensionManager.extensions.set('deskspace', extension);
+    f.Main.extensionManager.getUuids = () => ['deskspace'];
     const {DesktopIconsUsableAreaClass} = await f.load('integration/desktopIconsIntegration.js', {
         'gi://GLib': {default: f.GLib},
         'resource:///org/gnome/shell/ui/main.js': f.Main,
@@ -2502,7 +2502,7 @@ async function preferencesFixture(discover = async () => ({codePath: '/installed
 test('GNOME preferences loads the shared two-column settings without a desktop process', async () => {
     const f = await preferencesFixture();
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(f.window.title, 'Desktop Settings');
+    assert.equal(f.window.title, 'Deskspace Settings');
     assert.equal(f.frames.length, 1);
     assert.equal(f.frames[0][0], f.desktopSettings);
     assert.equal(f.frames[0][1].schema, 'files-settings');

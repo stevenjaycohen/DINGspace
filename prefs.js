@@ -27,14 +27,14 @@ import {findDesktopApplication} from './desktopApplication.js';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-export default class DINGspacePreferences extends ExtensionPreferences {
+export default class DeskspacePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
-        window.set_title('Desktop Settings');
+        window.set_title('Deskspace Settings');
         window.set_default_size(980, 760);
         const page = new Adw.PreferencesPage();
         const group = new Adw.PreferencesGroup();
         const content = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 12});
-        const status = new Gtk.Label({label: 'Loading Desktop Settings…', wrap: true, xalign: 0});
+        const status = new Gtk.Label({label: 'Loading Deskspace Settings…', wrap: true, xalign: 0});
         content.append(status);
         group.add(content);
         page.add(group);
@@ -49,7 +49,7 @@ export default class DINGspacePreferences extends ExtensionPreferences {
             if (cancellable.is_cancelled())
                 return;
             const appFile = name => Gio.File.new_for_path(GLib.build_filenamev([application.codePath, name])).get_uri();
-            Gettext.bindtextdomain('ding', GLib.build_filenamev([application.codePath, '..', 'locale']));
+            Gettext.bindtextdomain('deskspace', GLib.build_filenamev([application.codePath, '..', 'locale']));
             const [ui, enums] = await Promise.all([import(appFile('prefswindow.js')), import(appFile('enums.js'))]);
             if (cancellable.is_cancelled())
                 return;
@@ -64,7 +64,7 @@ export default class DINGspacePreferences extends ExtensionPreferences {
             content.append(frame);
         }).catch(error => {
             if (!cancellable.is_cancelled())
-                status.set_label(`Desktop Settings could not be opened.\n\n${error.message}`);
+                status.set_label(`Deskspace Settings could not be opened.\n\n${error.message}`);
         });
     }
 }

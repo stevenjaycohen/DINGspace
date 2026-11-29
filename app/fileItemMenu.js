@@ -31,7 +31,7 @@ import * as MenuHelper from './menuHelper.js';
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var FileItemMenu = class extends MenuHelper.MenuHelper {
     constructor(desktopManager, mainApp) {

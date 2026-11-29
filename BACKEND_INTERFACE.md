@@ -1,6 +1,6 @@
-# DINGspace desktop application interface
+# Deskspace desktop application interface
 
-DINGspace has two independently installable components in this repository:
+Deskspace has two independently installable components in this repository:
 
 - The GNOME Shell extension manages workspaces and Shell integration.
 - The GTK application manages desktop surfaces, icons, settings, and file operations.
@@ -11,16 +11,17 @@ automatically. Install the application before enabling the extension.
 ## Install the application from source
 
 For a local source installation of both components, run `./local_install.sh` after
-disabling DINGspace. It builds and checks a staged installation before updating files,
+disabling Deskspace. It builds and checks a staged installation before updating files,
 preserves a customized application descriptor, and refuses to overwrite unrecognized
-changes. Known files from the older bundled layout are removed only when their content
-matches the published bundle fingerprints. Settings in dconf and Desktop files are not
-removed. Log out and back in after migrating; Shell may still have old modules cached.
+changes. Obsolete owned files are removed only when their content matches the previous
+installation manifest. Settings in dconf and Desktop files are not removed. No migration
+from other installations is performed. Log out and back in after an update; Shell may
+still have old modules cached.
 
 `./export-zip.sh --replace` builds two independent artifacts:
 
-- `dingspace@stevenjaycohen.com.zip`: the Shell frontend for extensions.gnome.org.
-- `dingspace-desktop.tar.gz`: the desktop application, with `install.py` and a checked
+- `deskspace@stevenjaycohen.com.zip`: the Shell frontend for extensions.gnome.org.
+- `deskspace-desktop.tar.gz`: the desktop application, with `install.py` and a checked
   payload manifest. Extract it into an empty directory and run `python3 install.py`
   (default prefix `~/.local`, or pass `--prefix`). Install it before enabling the frontend.
 
@@ -34,7 +35,7 @@ meson install -C .build-app
 
 To build only the extension, use a different build directory and
 `-Dinstall_extension=true -Dinstall_app=false`. The default build installs both components.
-The application requires GJS and the GI libraries imported by `app/ding.js` and its
+The application requires GJS and the GI libraries imported by `app/deskspace.js` and its
 modules; moving it out of the extension does not remove those runtime dependencies.
 
 The single authoritative schema XML remains in `schemas/`. Each component installs its
@@ -48,32 +49,39 @@ requiring the desktop process to be running. Installers do not reload system ser
 
 ## Discovery and compatibility
 
-The application installs `dingspace/backend.json` below its XDG data directory, alongside
+The application installs `deskspace/backend.json` below its XDG data directory, alongside
 `backendProtocol.js`, `app/`, local schemas, and translations. Its `.desktop` identity is
 installed in the prefix's `share/applications` directory. The extension searches the user
 data directory, then the system XDG data directories, in their normal order. A custom
 prefix must be included in the session's `XDG_DATA_DIRS`.
 
-Interface version **1** requires this manifest:
+Interface version **2** requires this manifest:
 
 ```json
 {
-  "interface_version": 1,
-  "application_id": "com.stevenjaycohen.dingspace",
-  "entry_point": "app/ding.js"
+  "interface_version": 2,
+  "application_id": "com.stevenjaycohen.deskspace",
+  "entry_point": "app/deskspace.js"
 }
 ```
+
+Version 2 identifies the primary desktop window by its **Deskspace** title. Update both
+components together; the compatibility check rejects a mixed installation. The extension
+UUID is `deskspace@stevenjaycohen.com`, the application ID is
+`com.stevenjaycohen.deskspace`, and the schema is `org.gnome.shell.extensions.deskspace`
+at `/org/gnome/shell/extensions/deskspace/`. Secondary-monitor window titles remain
+internal protocol identifiers. Deskspace does not recognize or migrate another identity.
 
 The extension checks the manifest and executable before spawning anything. A broken or
 incompatible higher-priority installation produces an error instead of silently selecting
 another installation. Missing and incompatible applications produce a Shell notification;
 they do not start a retry loop. Install or repair the application, then disable and enable
-DINGspace to retry.
+Deskspace to retry.
 
 The launch arguments are:
 
 ```text
-<data-root>/dingspace/app/ding.js -E -P <data-root>/dingspace/app --extension-interface 1
+<data-root>/deskspace/app/deskspace.js -E -P <data-root>/deskspace/app --extension-interface 2
 ```
 
 The backend checks `--extension-interface` before starting GTK windows. A mismatch exits
@@ -91,13 +99,13 @@ window titles or application IDs alone never establish ownership. The applicatio
 remain in that subprocess and use its inherited Wayland connection. Do not replace this
 launch with D-Bus activation, a background service, or a detached launcher.
 
-The application retains ID `com.stevenjaycohen.dingspace` and its normal GApplication
-action path `/com/stevenjaycohen/dingspace`. It advertises the interface as the unsigned
+The application retains ID `com.stevenjaycohen.deskspace` and its normal GApplication
+action path `/com/stevenjaycohen/deskspace`. It advertises the interface as the unsigned
 integer state of the `backendInterfaceVersion` action. Existing application actions,
 including `changeDesktopIconSettings`, keep their names.
 
-The extension retains bus name `com.stevenjaycohen.dingspace.extension` and exports its
-action group at `/com/stevenjaycohen/dingspace/extension/control`:
+The extension retains bus name `com.stevenjaycohen.deskspace.extension` and exports its
+action group at `/com/stevenjaycohen/deskspace/extension/control`:
 
 - `desktopGeometry`: existing monitor geometry array, including scale and work-area margins.
 - `desktopWorkspaceActive`: whether the first workspace is active.

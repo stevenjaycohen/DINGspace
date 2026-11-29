@@ -43,5 +43,5 @@ install_data([
   preserve_path: true
 )
 
-install_data(['ding.js', 'createThumbnail.js'], install_dir: application_code_dir,
+install_data(['deskspace.js', 'createThumbnail.js'], install_dir: application_code_dir,
   install_mode: 'rwxr-xr-x')

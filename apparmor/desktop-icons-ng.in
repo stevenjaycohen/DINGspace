@@ -4,7 +4,7 @@
 abi <abi/4.0>,
 include <tunables/global>
 
-profile @EXTENSIONUUID@ @PREFIX@/share/dingspace/app/{ding,createThumbnail}.js flags=(unconfined) {
+profile @EXTENSIONUUID@ @PREFIX@/share/deskspace/app/{deskspace,createThumbnail}.js flags=(unconfined) {
   userns,
 
   # Site-specific additions and overrides. See local/README for details.

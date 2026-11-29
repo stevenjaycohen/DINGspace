@@ -21,7 +21,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import * as DesktopIconsUtil from './desktopIconsUtil.js';
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var ShowErrorPopup = class {
     constructor(text, secondaryText, modal) {

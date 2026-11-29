@@ -43,7 +43,7 @@ Gio._promisify(fileProto, 'load_bytes_async');
  *
  */
 function printUsage() {
-    print('DINGspace');
+    print('Deskspace');
     print('Usage:');
     print('  -h                      : show this help');
     print('  -E                      : run as desktop (with transparent window, reading data from the extension...)');
@@ -185,10 +185,10 @@ function parseCommandLine(argv) {
 
 parseCommandLine(ARGV);
 if (asDesktop && extensionInterface !== BACKEND_INTERFACE_VERSION) {
-    printerr(`DINGspace requires extension interface ${BACKEND_INTERFACE_VERSION}. Update the application and extension together.`);
+    printerr(`Deskspace requires extension interface ${BACKEND_INTERFACE_VERSION}. Update the application and extension together.`);
     System.exit(BACKEND_INCOMPATIBLE_EXIT_STATUS);
 }
-GLib.set_application_name('Desktop');
+GLib.set_application_name('Deskspace');
 
 import * as DBusUtils from './dbusUtils.js';
 import * as Prefs from './preferences.js';
@@ -208,7 +208,7 @@ PromiseUtils._promisify({keepOriginal: true}, Gdk.Clipboard.prototype, 'read_asy
 
 const localePath = GLib.build_filenamev([codePath, '..', 'locale']);
 if (Gio.File.new_for_path(localePath).query_exists(null))
-    Gettext.bindtextdomain('ding', localePath);
+    Gettext.bindtextdomain('deskspace', localePath);
 
 
 import * as DesktopManager from './desktopManager.js';
@@ -218,7 +218,7 @@ var dbusManager = null;
 
 // Use different AppIDs to allow to test it from a command line while the main desktop is also running from the extension
 const dingApp = new Adw.Application({
-    application_id: asDesktop ? 'com.stevenjaycohen.dingspace' : 'com.stevenjaycohen.dingspace.test',
+    application_id: asDesktop ? 'com.stevenjaycohen.deskspace' : 'com.stevenjaycohen.deskspace.test',
     flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | Gio.ApplicationFlags.REPLACE,
 });
 dingApp.add_action(Gio.SimpleAction.new_stateful('backendInterfaceVersion', null,

@@ -21,7 +21,7 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var ThumbnailLoader = class {
     constructor(desktopManager, codePath) {

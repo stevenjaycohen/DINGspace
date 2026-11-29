@@ -32,7 +32,7 @@ function executableInfo(file, cancellable) {
 export async function findDesktopApplication(cancellable) {
     const directories = [GLib.get_user_data_dir(), ...GLib.get_system_data_dirs()];
     for (const directory of directories) {
-        const root = GLib.build_filenamev([directory, 'dingspace']);
+        const root = GLib.build_filenamev([directory, 'deskspace']);
         const manifestFile = Gio.File.new_for_path(GLib.build_filenamev([root, 'backend.json']));
         let manifest;
         try {
@@ -40,31 +40,31 @@ export async function findDesktopApplication(cancellable) {
         } catch (error) {
             if (error.matches && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
                 continue;
-            throw new Error(`Cannot read the DINGspace application manifest in ${root}. ` +
+            throw new Error(`Cannot read the Deskspace application manifest in ${root}. ` +
                 `Reinstall the desktop application. ${error.message}`);
         }
         if (!manifest || manifest.interface_version !== BACKEND_INTERFACE_VERSION ||
-            manifest.application_id !== BACKEND_APPLICATION_ID || manifest.entry_point !== 'app/ding.js') {
-            throw new Error(`The DINGspace desktop application in ${root} is incompatible. ` +
-                `Install an application supporting interface ${BACKEND_INTERFACE_VERSION}, then turn DINGspace off and on.`);
+            manifest.application_id !== BACKEND_APPLICATION_ID || manifest.entry_point !== 'app/deskspace.js') {
+            throw new Error(`The Deskspace desktop application in ${root} is incompatible. ` +
+                `Install an application supporting interface ${BACKEND_INTERFACE_VERSION}, then turn Deskspace off and on.`);
         }
         const codePath = GLib.build_filenamev([root, 'app']);
-        const executable = Gio.File.new_for_path(GLib.build_filenamev([codePath, 'ding.js']));
+        const executable = Gio.File.new_for_path(GLib.build_filenamev([codePath, 'deskspace.js']));
         let info;
         try {
             info = await executableInfo(executable, cancellable);
         } catch (error) {
-            throw new Error(`The DINGspace desktop application in ${root} is incomplete or inaccessible. ` +
+            throw new Error(`The Deskspace desktop application in ${root} is incomplete or inaccessible. ` +
                 `Reinstall the desktop application. ${error.message}`);
         }
         if (info.get_file_type() !== Gio.FileType.REGULAR || !info.get_attribute_boolean('access::can-execute'))
-            throw new Error(`The DINGspace desktop application in ${root} is not executable. Reinstall the desktop application.`);
+            throw new Error(`The Deskspace desktop application in ${root} is not executable. Reinstall the desktop application.`);
         return {
             codePath,
             argv: [executable.get_path(), '-E', '-P', codePath,
                 '--extension-interface', `${BACKEND_INTERFACE_VERSION}`],
         };
     }
-    throw new Error('Install the separate DINGspace desktop application, then turn DINGspace off and on. ' +
-        'Installation: https://github.com/stevenjaycohen/DINGspace/blob/master/BACKEND_INTERFACE.md');
+    throw new Error('Install the separate Deskspace desktop application, then turn Deskspace off and on. ' +
+        'Installation: https://github.com/stevenjaycohen/deskspace/blob/master/BACKEND_INTERFACE.md');
 }

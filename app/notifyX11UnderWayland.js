@@ -20,7 +20,7 @@
 import Gtk from 'gi://Gtk?version=4.0';
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var NotifyX11UnderWayland = class {
     constructor(closeCB) {
@@ -31,7 +31,7 @@ export var NotifyX11UnderWayland = class {
         });
         const area = this._window.get_message_area();
         this._window.secondary_use_markup = true;
-        this._window.text = _('Desktop Icons NG is running under X11Wayland');
+        this._window.text = _('Deskspace is running under X11Wayland');
         this._window.secondary_text = _("It seems that you have your system configured to force GTK to use X11. This works, but it's suboptimal. You should check your system configuration to fix this.");
         this.deleteButton = this._window.add_button(_('Close'), Gtk.ResponseType.OK);
         this.deleteButton.connect('clicked', () => {

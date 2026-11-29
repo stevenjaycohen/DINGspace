@@ -29,7 +29,7 @@ import * as Enums from './enums.js';
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 
 export var stackItem = class extends desktopIconItem.desktopIconItem {

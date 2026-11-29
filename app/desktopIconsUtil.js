@@ -25,7 +25,7 @@ import * as Enums from './enums.js';
 import Gettext from 'gettext';
 import * as ShowErrorPopup from './showErrorPopup.js';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 /**
  *

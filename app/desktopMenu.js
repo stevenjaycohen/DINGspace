@@ -33,7 +33,7 @@ import * as Enums from './enums.js';
 
 import Gettext from 'gettext';
 
-const _ = Gettext.domain('ding').gettext;
+const _ = Gettext.domain('deskspace').gettext;
 
 export var DesktopMenu = class extends MenuHelper.MenuHelper {
     constructor(desktopManager, mainApp, dbusManager) {
@@ -229,7 +229,7 @@ export var DesktopMenu = class extends MenuHelper.MenuHelper {
         this._newMenuElement(_('Change Background…'), 'change-background', section);
 
         section = this._newSection(menuContainer);
-        this._newMenuElement(_('Desktop Settings'), 'show-settings', section);
+        this._newMenuElement(_('Deskspace Settings'), 'show-settings', section);
         this._newMenuElement(_('Display Settings'), 'display-settings', section);
 
         return menuContainer;

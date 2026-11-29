@@ -1,7 +1,7 @@
 # Desktop margin integration reference
 
 `desktopIconsIntegration.js` is a GNOME Shell 51 helper for authors of other extensions.
-It is not used by the DINGspace GTK application or Shell frontend and is not installed
+It is not used by the Deskspace GTK application or Shell frontend and is not installed
 in either runtime package. It remains here as a reference, with Sergio Costas's original
 BSD-1-Clause license and attribution preserved.
 

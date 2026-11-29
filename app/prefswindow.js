@@ -23,7 +23,7 @@ const GioSSS = Gio.SettingsSchemaSource;
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 
-var _ = Gettext.domain('ding').gettext;
+var _ = Gettext.domain('deskspace').gettext;
 
 /**
  *
@@ -46,7 +46,7 @@ export function getSchema(path, schema) {
     }
     const schemaObj = schemaSource.lookup(schema, true);
     if (!schemaObj)
-        throw new Error(`Schema ${schema} could not be found. Reinstall the DINGspace desktop application.`);
+        throw new Error(`Schema ${schema} could not be found. Reinstall the Deskspace desktop application.`);
 
 
     return new Gio.Settings({settings_schema: schemaObj});
@@ -77,10 +77,10 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
     icons.add = icons.append;
     frame.append(workspaces);
     frame.append(icons);
-    workspaces.add(new Gtk.Label({label: _('Desktop and workspaces'), xalign: 0, css_classes: ['heading']}));
-    icons.add(new Gtk.Label({label: _('Desktop icons and Files'), xalign: 0, css_classes: ['heading']}));
+    workspaces.add(new Gtk.Label({label: _('Deskspace and workspaces'), xalign: 0, css_classes: ['heading']}));
+    icons.add(new Gtk.Label({label: _('Deskspace icons and Files'), xalign: 0, css_classes: ['heading']}));
 
-    workspaces.add(buildSwitcher(desktopSettings, 'start-on-desktop', _('Start on Desktop')));
+    workspaces.add(buildSwitcher(desktopSettings, 'start-on-desktop', _('Start on Deskspace')));
     workspaces.add(new Gtk.Label({
         label: _('When off, start in Overview. Applies at the next login or extension enable.'),
         xalign: 0,
@@ -88,8 +88,8 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
         max_width_chars: 60,
         css_classes: ['dim-label'],
     }));
-    workspaces.add(buildSwitcher(desktopSettings, 'open-files-on-desktop', _('Open Files on Desktop')));
-    workspaces.add(buildSwitcher(desktopSettings, 'hide-desktop-from-dock', _('Hide Desktop from the dock')));
+    workspaces.add(buildSwitcher(desktopSettings, 'open-files-on-desktop', _('Open Files on Deskspace')));
+    workspaces.add(buildSwitcher(desktopSettings, 'hide-desktop-from-dock', _('Hide Deskspace from the dock')));
     workspaces.add(buildDesktopFadeSlider(desktopSettings));
     workspaces.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
     workspaces.add(buildSwitcher(desktopSettings, 'keep-files-on-workspace', _('Keep Files on its current workspace')));
@@ -106,10 +106,10 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
     }));
 
     icons.add(buildSelector(desktopSettings, 'icon-size', _('Size for the desktop icons'), {'tiny': _('Tiny'), 'small': _('Small'), 'standard': _('Standard'), 'large': _('Large')}));
-    icons.add(buildSwitcher(desktopSettings, 'show-home', _('Show the personal folder in the desktop')));
-    icons.add(buildSwitcher(desktopSettings, 'show-trash', _('Show the trash icon in the desktop')));
-    icons.add(buildSwitcher(desktopSettings, 'show-volumes', _('Show external drives in the desktop')));
-    icons.add(buildSwitcher(desktopSettings, 'show-network-volumes', _('Show network drives in the desktop')));
+    icons.add(buildSwitcher(desktopSettings, 'show-home', _('Show the personal folder on Deskspace')));
+    icons.add(buildSwitcher(desktopSettings, 'show-trash', _('Show the trash icon on Deskspace')));
+    icons.add(buildSwitcher(desktopSettings, 'show-volumes', _('Show external drives on Deskspace')));
+    icons.add(buildSwitcher(desktopSettings, 'show-network-volumes', _('Show network drives on Deskspace')));
     icons.add(buildSelector(desktopSettings,
         'start-corner',
         _('New icons alignment'),
@@ -183,7 +183,7 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
  */
 export function buildDesktopFadeSlider(settings) {
     const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4});
-    const label = new Gtk.Label({label: _('Desktop fade (seconds)'), xalign: 0});
+    const label = new Gtk.Label({label: _('Deskspace fade (seconds)'), xalign: 0});
     const adjustment = new Gtk.Adjustment({lower: 0, upper: 5, step_increment: 0.1, page_increment: 0.5});
     const slider = new Gtk.Scale({
         orientation: Gtk.Orientation.HORIZONTAL, adjustment,

@@ -33,7 +33,7 @@ import {OverviewStyle} from './overviewStyle.js';
 import {findDesktopApplication} from './desktopApplication.js';
 import {BACKEND_INCOMPATIBLE_EXIT_STATUS} from './backendProtocol.js';
 
-export default class DINGspace extends Extension {
+export default class Deskspace extends Extension {
     constructor(metadata) {
         super(metadata);
         this.DesktopIconsUsableArea = null;
@@ -196,7 +196,7 @@ export default class DINGspace extends Extension {
             this.data.launchDesktopId = 0;
         }
 
-        this.data.dbusConnectionId = Gio.bus_own_name(Gio.BusType.SESSION, 'com.stevenjaycohen.dingspace.extension', Gio.BusNameOwnerFlags.NONE, null, connection => {
+        this.data.dbusConnectionId = Gio.bus_own_name(Gio.BusType.SESSION, 'com.stevenjaycohen.deskspace.extension', Gio.BusNameOwnerFlags.NONE, null, connection => {
             this.data.dbusConnection = connection;
 
             this.data.disableTimer = new Gio.SimpleAction({
@@ -217,7 +217,7 @@ export default class DINGspace extends Extension {
                 'desktopOverviewActive', null, new GLib.Variant('b', this.data.overviewStyle.active)));
 
             this.data.dbusConnectionGroupId = this.data.dbusConnection.export_action_group(
-                '/com/stevenjaycohen/dingspace/extension/control',
+                '/com/stevenjaycohen/deskspace/extension/control',
                 this.data.actionGroup
             );
             this.launchDesktop();
@@ -254,7 +254,7 @@ export default class DINGspace extends Extension {
 
     _applyStartupView(window) {
         if (!this.data.startupViewPending || !window?.customJS_ding?._desktopConfigured ||
-            window.get_title() !== 'Desktop')
+            window.get_title() !== 'Deskspace')
             return;
         this.data.startupViewPending = false;
         if (this.data.settings.get_boolean('start-on-desktop')) {
@@ -344,25 +344,25 @@ export default class DINGspace extends Extension {
                 this._launchDesktopProcess(application);
         }).catch(error => {
             if (!cancellable.is_cancelled())
-                Main.notifyError('DINGspace desktop application unavailable', error.message);
+                Main.notifyError('Deskspace desktop application unavailable', error.message);
         });
     }
 
     _launchDesktopProcess(application) {
-        console.log('DINGspace: launching desktop process');
+        console.log('Deskspace: launching desktop process');
         this.data.x11Manager.holdDesktopWorkspace();
         const {argv} = application;
 
         const launchTime = GLib.get_monotonic_time();
-        const process = new LaunchSubprocess(0, 'DINGspace', (status, ready) => {
+        const process = new LaunchSubprocess(0, 'Deskspace', (status, ready) => {
             if (this.data.currentProcess !== process)
                 return;
             this.data.currentProcess = null;
             if ([BACKEND_INCOMPATIBLE_EXIT_STATUS, 126, 127].includes(status) ||
                 (!ready && status !== null && status !== 0)) {
                 this.data.x11Manager.setWaylandClient(null);
-                Main.notifyError('DINGspace desktop application needs attention',
-                    'Reinstall a compatible DINGspace desktop application and its runtime dependencies, then turn DINGspace off and on.');
+                Main.notifyError('Deskspace desktop application needs attention',
+                    'Reinstall a compatible Deskspace desktop application and its runtime dependencies, then turn Deskspace off and on.');
                 return;
             }
             const delta = GLib.get_monotonic_time() - launchTime;
@@ -374,8 +374,8 @@ export default class DINGspace extends Extension {
             process.destroy();
             this.data.currentProcess = null;
             this.data.x11Manager.setWaylandClient(null);
-            Main.notifyError('DINGspace desktop application could not start',
-                'Check the desktop application installation and runtime dependencies, then turn DINGspace off and on.');
+            Main.notifyError('Deskspace desktop application could not start',
+                'Check the desktop application installation and runtime dependencies, then turn Deskspace off and on.');
             return;
         }
         this.data.x11Manager.setWaylandClient(this.data.currentProcess);
@@ -413,7 +413,7 @@ class LaunchSubprocess {
             this.subprocess = this._waylandClient.get_subprocess();
         } catch (e) {
             this.subprocess = null;
-            console.log(`Error while trying to launch DINGspace process: ${e.message}\n${e.stack}`);
+            console.log(`Error while trying to launch Deskspace process: ${e.message}\n${e.stack}`);
         }
         this._launcher.close();
         this._launcher = null;
@@ -431,7 +431,7 @@ class LaunchSubprocess {
                     process.wait_finish(result);
                 } catch (error) {
                     if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                        console.error(error, 'DINGspace: waiting for desktop process');
+                        console.error(error, 'Deskspace: waiting for desktop process');
                     return;
                 }
                 if (cancellable.is_cancelled())

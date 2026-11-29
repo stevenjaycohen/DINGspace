@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Deskspace
+Comment=Spatial desktop workspace provided by Deskspace
+Icon=user-desktop
+Exec=gnome-extensions enable deskspace@stevenjaycohen.com
+NoDisplay=true
+StartupNotify=false

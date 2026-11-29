@@ -11,31 +11,31 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location('dingspace_installer', REPO / 'packaging/installer.py')
+spec = importlib.util.spec_from_file_location('deskspace_installer', REPO / 'packaging/installer.py')
 installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
 
 
 class InstallationTests(unittest.TestCase):
     def setUp(self):
-        self.workspace = tempfile.TemporaryDirectory(prefix='installer-test-', dir=REPO / '.dingspace-background-build')
+        self.workspace = tempfile.TemporaryDirectory(prefix='.deskspace-test-installer-', dir=REPO)
         self.addCleanup(self.workspace.cleanup)
         self.root = Path(self.workspace.name)
         self.payload, self.prefix = self.root / 'payload', self.root / 'installed'
-        self.xml = (REPO / 'schemas/org.gnome.shell.extensions.dingspace.gschema.xml').read_bytes()
+        self.xml = (REPO / 'schemas/org.gnome.shell.extensions.deskspace.gschema.xml').read_bytes()
         self.files = {
             installer.APP + 'backend.json': b'{"interface_version":1}',
-            installer.APP + 'app/ding.js': b'#!/usr/bin/env -S gjs -m\n',
-            installer.APP + 'schemas/org.gnome.shell.extensions.dingspace.gschema.xml': self.xml,
-            installer.EXTENSION + 'metadata.json': b'{"uuid":"dingspace@stevenjaycohen.com"}',
+            installer.APP + 'app/deskspace.js': b'#!/usr/bin/env -S gjs -m\n',
+            installer.APP + 'schemas/org.gnome.shell.extensions.deskspace.gschema.xml': self.xml,
+            installer.EXTENSION + 'metadata.json': b'{"uuid":"deskspace@stevenjaycohen.com"}',
             installer.EXTENSION + 'extension.js': b'// new frontend\n',
-            installer.EXTENSION + 'schemas/org.gnome.shell.extensions.dingspace.gschema.xml': self.xml,
-            installer.DESKTOP: (REPO / 'com.stevenjaycohen.dingspace.desktop').read_bytes(),
+            installer.EXTENSION + 'schemas/org.gnome.shell.extensions.deskspace.gschema.xml': self.xml,
+            installer.DESKTOP: (REPO / 'com.stevenjaycohen.deskspace.desktop').read_bytes(),
             installer.SCHEMA: self.xml,
         }
         for name, data in self.files.items():
             self.write(self.payload, name, data)
-        (self.payload / (installer.APP + 'app/ding.js')).chmod(0o755)
+        (self.payload / (installer.APP + 'app/deskspace.js')).chmod(0o755)
 
     @staticmethod
     def write(root, name, data):
@@ -46,8 +46,8 @@ class InstallationTests(unittest.TestCase):
     def manifest(self, components=None):
         return installer.payload_manifest(self.payload, components or ['app', 'extension'])
 
-    def install(self, components=None, legacy=None):
-        installer.install(self.payload, self.prefix, self.manifest(components), legacy or {})
+    def install(self, components=None):
+        installer.install(self.payload, self.prefix, self.manifest(components))
 
     def snapshot(self):
         return {str(p.relative_to(self.prefix)): (p.read_bytes(), p.stat().st_mode, p.stat().st_mtime_ns)
@@ -60,33 +60,25 @@ class InstallationTests(unittest.TestCase):
         self.install()
         self.assertEqual((self.prefix / original).read_bytes(), b'original DING')
         self.assertEqual((self.prefix / 'config/dconf/user').read_bytes(), b'existing preferences')
-        self.assertTrue(os.access(self.prefix / (installer.APP + 'app/ding.js'), os.X_OK))
+        self.assertTrue(os.access(self.prefix / (installer.APP + 'app/deskspace.js'), os.X_OK))
         self.assertTrue((self.prefix / 'share/glib-2.0/schemas/gschemas.compiled').is_file())
         self.assertEqual(json.loads((self.prefix / installer.STATE).read_text())['files'], self.manifest()['files'])
 
     def test_modified_managed_file_aborts_before_any_changes(self):
         self.install()
-        self.write(self.prefix, installer.APP + 'app/ding.js', b'my changes')
+        self.write(self.prefix, installer.APP + 'app/deskspace.js', b'my changes')
         before = self.snapshot()
         with self.assertRaisesRegex(ValueError, 'modified/unrecognized'):
             self.install()
         self.assertEqual(self.snapshot(), before)
 
-    def test_known_legacy_files_are_removed_without_leaving_bundled_app(self):
-        name = installer.EXTENSION + 'app/ding.js'
-        data = b'known published app'
-        self.write(self.prefix, name, data)
-        self.install(legacy={name: installer.digest(data)})
-        self.assertFalse((self.prefix / (installer.EXTENSION + 'app')).exists())
-        self.assertTrue((self.prefix / (installer.APP + 'app/ding.js')).is_file())
-
-    def test_modified_legacy_file_is_not_deleted(self):
-        name = installer.EXTENSION + 'app/ding.js'
-        self.write(self.prefix, name, b'modified')
-        with self.assertRaisesRegex(ValueError, 'modified/unrecognized'):
-            self.install(legacy={name: installer.digest(b'known published app')})
-        self.assertEqual((self.prefix / name).read_bytes(), b'modified')
-        self.assertFalse((self.prefix / installer.STATE).exists())
+    def test_obsolete_owned_file_is_removed_on_upgrade(self):
+        name = installer.APP + 'obsolete.js'
+        self.write(self.payload, name, b'previous Deskspace file')
+        self.install()
+        (self.payload / name).unlink()
+        self.install()
+        self.assertFalse((self.prefix / name).exists())
 
     def test_customized_application_descriptor_is_preserved(self):
         self.write(self.prefix, installer.DESKTOP, b'customized identity')
@@ -98,7 +90,7 @@ class InstallationTests(unittest.TestCase):
         manifest = self.manifest()
         self.write(self.payload, installer.APP + 'backend.json', b'changed after hashing')
         with self.assertRaisesRegex(ValueError, 'integrity'):
-            installer.install(self.payload, self.prefix, manifest, {})
+            installer.install(self.payload, self.prefix, manifest)
         self.assertFalse(self.prefix.exists())
 
     def test_failed_schema_compile_restores_exact_prior_files_and_removes_new_files(self):
@@ -135,11 +127,11 @@ class InstallationTests(unittest.TestCase):
             self.install()
         self.assertEqual(list(target.iterdir()), [])
 
-    def test_active_desktop_blocks_migration_before_writes(self):
+    def test_active_desktop_blocks_installation_before_writes(self):
         with patch.dict(os.environ, {'XDG_DATA_HOME': str(self.prefix / 'share'), 'DBUS_SESSION_BUS_ADDRESS': 'test'}):
             result = subprocess.CompletedProcess([], 0, installer.UUID + '\n', '')
             with patch.object(installer.subprocess, 'run', return_value=result):
-                with self.assertRaisesRegex(ValueError, 'Disable DINGspace'):
+                with self.assertRaisesRegex(ValueError, 'Disable Deskspace'):
                     self.install()
         self.assertFalse(self.prefix.exists())
 

@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Desktop
-Comment=Spatial desktop workspace provided by DINGspace
-Icon=user-desktop
-Exec=gnome-extensions enable dingspace@stevenjaycohen.com
-NoDisplay=true
-StartupNotify=false

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Install a checked DINGspace payload, preserving edits and rolling back failures."""
+"""Install a checked Deskspace payload, preserving edits and rolling back failures."""
 import argparse
 import hashlib
 import json
@@ -12,11 +12,11 @@ import subprocess
 import sys
 import tempfile
 
-UUID = 'dingspace@stevenjaycohen.com'
-APP = 'share/dingspace/'
+UUID = 'deskspace@stevenjaycohen.com'
+APP = 'share/deskspace/'
 EXTENSION = f'share/gnome-shell/extensions/{UUID}/'
-DESKTOP = 'share/applications/com.stevenjaycohen.dingspace.desktop'
-SCHEMA = 'share/glib-2.0/schemas/org.gnome.shell.extensions.dingspace.gschema.xml'
+DESKTOP = 'share/applications/com.stevenjaycohen.deskspace.desktop'
+SCHEMA = 'share/glib-2.0/schemas/org.gnome.shell.extensions.deskspace.gschema.xml'
 STATE = APP + 'install-manifest.json'
 
 
@@ -32,7 +32,7 @@ def component(name):
         return 'extension'
     if name.startswith(APP) or name in (DESKTOP, SCHEMA):
         return 'app'
-    raise ValueError(f'File is outside DINGspace: {name}')
+    raise ValueError(f'File is outside Deskspace: {name}')
 
 
 def checked_path(root, name):
@@ -60,15 +60,15 @@ def payload_manifest(root, components):
 def build(source, workspace):
     builddir, destdir = workspace / 'build', workspace / 'stage'
     for command in [
-        ['meson', 'setup', str(builddir), str(source), '--prefix=/dingspace'],
+        ['meson', 'setup', str(builddir), str(source), '--prefix=/deskspace'],
         ['meson', 'compile', '-C', str(builddir)],
         ['meson', 'install', '-C', str(builddir), '--destdir', str(destdir), '--no-rebuild'],
     ]:
         subprocess.run(command, check=True)
-    return destdir / 'dingspace'
+    return destdir / 'deskspace'
 
 
-def install(payload, prefix, manifest, legacy):
+def install(payload, prefix, manifest):
     prefix = prefix.absolute()
     selected = set(manifest['components'])
     if manifest.get('version') != 1 or not selected or not selected <= {'app', 'extension'}:
@@ -81,14 +81,14 @@ def install(payload, prefix, manifest, legacy):
         if digest(path.read_bytes()) != expected:
             raise ValueError(f'Payload integrity check failed: {name}')
 
-    # A source migration must not remove files still used by a running desktop.
+    # Do not replace files still used by a running desktop.
     user_data = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share'))
     if prefix / EXTENSION.rstrip('/') == user_data / 'gnome-shell/extensions' / UUID:
         if os.environ.get('DBUS_SESSION_BUS_ADDRESS'):
             result = subprocess.run(['gnome-extensions', 'list', '--enabled'], capture_output=True,
                                     text=True, timeout=5)
             if result.returncode or UUID in result.stdout.splitlines():
-                raise ValueError('Disable DINGspace before installing. After migration, log out and back in before enabling it.')
+                raise ValueError('Disable Deskspace before installing. Log out and back in before enabling the updated extension.')
 
     state_path = checked_path(prefix, STATE)
     previous_state = json.loads(state_path.read_text()) if state_path.exists() else {'version': 1, 'files': {}}
@@ -100,7 +100,6 @@ def install(payload, prefix, manifest, legacy):
     for name in previous:
         component(name)
     candidates = set(incoming) | {name for name in previous if component(name) in selected}
-    candidates |= {name for name in legacy if component(name) in selected and (prefix / name).exists()}
     for base in [APP, EXTENSION]:
         if component(base.rstrip('/') + '/placeholder') not in selected:
             continue
@@ -119,16 +118,16 @@ def install(payload, prefix, manifest, legacy):
         if not path.exists():
             continue
         actual = digest(path.read_bytes())
-        allowed = {incoming.get(name), previous.get(name), legacy.get(name)}
+        allowed = {incoming.get(name), previous.get(name)}
         if name == DESKTOP and actual not in allowed:
             preserved.add(name)
             print(f'Preserving customized application identity: {path}')
             continue
         if name.endswith('/schemas/gschemas.compiled'):
-            xml = name.rsplit('/', 1)[0] + '/org.gnome.shell.extensions.dingspace.gschema.xml'
+            xml = name.rsplit('/', 1)[0] + '/org.gnome.shell.extensions.deskspace.gschema.xml'
             xml_path = checked_path(prefix, xml)
             if xml_path.exists() and digest(xml_path.read_bytes()) in {
-                    incoming.get(xml), previous.get(xml), legacy.get(xml)}:
+                    incoming.get(xml), previous.get(xml)}:
                 continue
         if actual not in allowed:
             raise ValueError(f'Refusing to overwrite or remove modified/unrecognized file: {path}')
@@ -193,7 +192,7 @@ def install(payload, prefix, manifest, legacy):
             while directory != prefix and directory.is_dir() and not any(directory.iterdir()):
                 directory.rmdir()
                 directory = directory.parent
-    print(f'Installed DINGspace components: {", ".join(sorted(selected))}')
+    print(f'Installed Deskspace components: {", ".join(sorted(selected))}')
     print('Log out and back in before enabling the updated extension.')
 
 
@@ -205,19 +204,17 @@ def main():
     args = parser.parse_args()
     if args.source:
         source = args.source.resolve()
-        with tempfile.TemporaryDirectory(prefix='.dingspace-install-', dir=source) as directory:
+        with tempfile.TemporaryDirectory(prefix='.deskspace-install-', dir=source) as directory:
             payload = build(source, Path(directory))
             manifest = payload_manifest(payload, ['app', 'extension'])
-            install(payload, args.prefix, manifest,
-                    json.loads((source / 'packaging/legacy-layout.json').read_text()))
+            install(payload, args.prefix, manifest)
     else:
-        install(args.payload, args.prefix, json.loads((args.payload / 'payload.json').read_text()),
-                json.loads((args.payload / 'legacy-layout.json').read_text()))
+        install(args.payload, args.prefix, json.loads((args.payload / 'payload.json').read_text()))
 
 
 if __name__ == '__main__':
     try:
         main()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f'DINGspace installation failed: {error}', file=sys.stderr)
+        print(f'Deskspace installation failed: {error}', file=sys.stderr)
         sys.exit(1)
