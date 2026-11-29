@@ -19,9 +19,9 @@
 'use strict';
 import Gtk from 'gi://Gtk?version=4.0';
 import * as DesktopIconsUtil from './desktopIconsUtil.js';
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 export var ShowErrorPopup = class {
     constructor(text, secondaryText, modal) {

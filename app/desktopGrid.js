@@ -30,9 +30,9 @@ import * as DesktopIconsUtil from './desktopIconsUtil.js';
 import * as SignalManager from './signalManager.js';
 import * as dndClipboardUtils from './dndClipboardUtils.js';
 
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 
 var elementSpacing = 2;

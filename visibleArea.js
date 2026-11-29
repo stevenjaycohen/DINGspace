@@ -16,12 +16,13 @@
  */
 // SPDX-License-Identifier: GPL-3.0-only
 'use strict';
-const Signals = imports.signals;
+import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import GLib from 'gi://GLib';
 
-export class VisibleArea {
+export class VisibleArea extends EventEmitter {
     constructor() {
+        super();
         this._usableAreas = {};
         this._marginsList = {};
         this._refreshTimerId = null;
@@ -152,4 +153,3 @@ export class VisibleArea {
         return this._extensionUUID;
     }
 };
-Signals.addSignalMethods(VisibleArea.prototype);

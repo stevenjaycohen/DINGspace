@@ -22,10 +22,10 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as DBusUtils from './dbusUtils.js';
 import * as DesktopIconsUtil from './desktopIconsUtil.js';
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 import * as SignalManager from './signalManager.js';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 const RENAME_ENTRY_MIN_CHARS = 30;
 const RENAME_ENTRY_MAX_CHARS = 50;

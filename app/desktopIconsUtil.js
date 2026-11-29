@@ -22,10 +22,10 @@ import GLib from 'gi://GLib';
 import Gdk from 'gi://Gdk?version=4.0';
 import * as Prefs from './preferences.js';
 import * as Enums from './enums.js';
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 import * as ShowErrorPopup from './showErrorPopup.js';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 /**
  *

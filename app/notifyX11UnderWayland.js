@@ -18,9 +18,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 'use strict';
 import Gtk from 'gi://Gtk?version=4.0';
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 export var NotifyX11UnderWayland = class {
     constructor(closeCB) {

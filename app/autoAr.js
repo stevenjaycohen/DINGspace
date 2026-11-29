@@ -20,23 +20,28 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk?version=4.0';
 import Adw from 'gi://Adw?version=1';
+import GObject from 'gi://GObject';
+import gi from 'gi';
 var GnomeAutoar = null;
 try {
-    GnomeAutoar = imports.gi.GnomeAutoar;
+    GnomeAutoar = gi.require('GnomeAutoar');
 } catch {
 }
 
 import * as Enums from './enums.js';
 import * as FileUtils from './fileUtils.js';
 import * as Prefs from './preferences.js';
-const Signals = imports.signals;
 
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
-export var AutoAr = class {
+export var AutoAr = GObject.registerClass({
+    GTypeName: 'DINGspaceArchiveOperations',
+    Signals: {'progress-elements-changed': {param_types: [GObject.TYPE_INT]}},
+}, class AutoAr extends GObject.Object {
     constructor(desktopManager) {
+        super();
         this._desktopManager = desktopManager;
         this._progressWindow = new Gtk.Window({
             title: 'Archives Operations',
@@ -262,9 +267,7 @@ export var AutoAr = class {
 
         this.emit('progress-elements-changed', this._progressElements);
     };
-};
-
-Signals.addSignalMethods(AutoAr.prototype);
+});
 
 const progressDialog = class {
     constructor(autoArClass, message) {

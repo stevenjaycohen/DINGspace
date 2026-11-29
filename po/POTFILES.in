@@ -4,7 +4,6 @@ app/createThumbnail.js
 app/dbusUtils.js
 app/desktopGrid.js
 app/desktopIconItem.js
-app/desktopIconsIntegration.js
 app/desktopIconsUtil.js
 app/desktopManager.js
 app/desktopMenu.js

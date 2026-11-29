@@ -19,9 +19,9 @@
 import GnomeDesktop from 'gi://GnomeDesktop?version=4.0';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 export var ThumbnailLoader = class {
     constructor(desktopManager, codePath) {

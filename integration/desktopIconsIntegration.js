@@ -28,12 +28,12 @@
 /** *****************************************************************************
  * Integration class
  *
- * This class must be added to other extensions in order to integrate
- * them with Desktop Icons NG. It allows an extension to notify how much margin
+ * This developer reference can be copied into another GNOME Shell 51 extension
+ * to integrate with DINGspace. It allows an extension to notify how much margin
  * it uses in each side of each monitor.
  *
- * DON'T SEND PATCHES TO THIS FILE TO THE EXTENSION MAINTAINER. SEND THEM TO
- * DESKTOP ICONS NG MAINTAINER: https://gitlab.com/rastersoft/desktop-icons-ng
+ * Adapted for GNOME Shell 51 in DINGspace. Keep the upstream BSD license above
+ * when copying this helper.
  *
  * In the *enable()* function, create a *DesktopIconsUsableAreaClass()*
  * object with
@@ -56,15 +56,15 @@
  *******************************************************************************/
 'use strict';
 import GLib from 'gi://GLib';
-const Main = imports.ui.main;
-
-const ExtensionUtils = imports.misc.extensionUtils;
-const Me = ExtensionUtils.getCurrentExtension();
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
 const IDENTIFIER_UUID = '130cbc66-235c-4bd6-8571-98d2d8bba5e2';
 
 export var DesktopIconsUsableAreaClass = class {
-    constructor() {
+    constructor(extension = Extension.lookupByURL(import.meta.url)) {
+        this._extensionUUID = extension.uuid;
         this._extensionManager = Main.extensionManager;
         this._timedMarginsID = 0;
         this._margins = {};
@@ -73,7 +73,7 @@ export var DesktopIconsUsableAreaClass = class {
                 return;
 
             // If an extension is being enabled and lacks the DesktopIconsUsableArea object, we can avoid launching a refresh
-            if (extension.state === ExtensionUtils.ExtensionState.ENABLED) {
+            if (extension.state === ExtensionState.ACTIVE) {
                 this._sendMarginsToExtension(extension);
                 return;
             }
@@ -127,7 +127,7 @@ export var DesktopIconsUsableAreaClass = class {
             this._timedMarginsID = 0;
         }
         this._margins = null;
-        this._changedMargins();
+        this._sendMarginsToAll();
     }
 
     _changedMargins() {
@@ -149,11 +149,11 @@ export var DesktopIconsUsableAreaClass = class {
     _sendMarginsToExtension(extension) {
         // check that the extension is an extension that has the logic to accept
         // working margins
-        if (extension?.state !== ExtensionUtils.ExtensionState.ENABLED)
+        if (extension?.state !== ExtensionState.ACTIVE)
             return;
 
         const usableArea = extension?.stateObj?.DesktopIconsUsableArea;
         if (usableArea?.uuid === IDENTIFIER_UUID)
-            usableArea.setMarginsForExtension(Me.uuid, this._margins);
+            usableArea.setMarginsForExtension(this._extensionUUID, this._margins);
     }
 };

@@ -25,7 +25,7 @@ import * as DesktopIconsUtil from './desktopIconsUtil.js';
 import * as Enums from './enums.js';
 import * as PrefsWindow from './prefswindow.js';
 
-const Gettext = imports.gettext;
+import Gettext from 'gettext';
 
 var _ = Gettext.domain('ding').gettext;
 

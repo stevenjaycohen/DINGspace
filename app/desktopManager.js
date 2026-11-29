@@ -43,9 +43,9 @@ import * as SignalManager from './signalManager.js';
 import * as DesktopMenu from './desktopMenu.js';
 import {OverviewBackground} from './overviewBackground.js';
 
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 export var DesktopManager = class {
     constructor(mainApp, dbusManager, desktopList, codePath, asDesktop, primaryIndex) {

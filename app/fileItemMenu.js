@@ -29,9 +29,9 @@ import * as ShowErrorPopup from './showErrorPopup.js';
 import * as SignalManager from './signalManager.js';
 import * as MenuHelper from './menuHelper.js';
 
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 export var FileItemMenu = class extends MenuHelper.MenuHelper {
     constructor(desktopManager, mainApp) {

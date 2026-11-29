@@ -14,7 +14,6 @@ install_data([
     'dbusUtils.js',
     'desktopGrid.js',
     'desktopIconItem.js',
-    'desktopIconsIntegration.js',
     'desktopIconsUtil.js',
     'desktopManager.js',
     'desktopMenu.js',

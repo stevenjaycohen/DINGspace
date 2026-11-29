@@ -22,7 +22,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gdk from 'gi://Gdk?version=4.0';
 import GdkWayland from 'gi://GdkWayland';
-const Signals = imports.signals;
+import GObject from 'gi://GObject';
 import * as DBusInterfaces from './dbusInterfaces.js';
 import * as DesktopIconsUtil from './desktopIconsUtil.js';
 import * as Enums from './enums.js';
@@ -39,11 +39,14 @@ export var discreteGpuAvailable = false;
 export var dbusManagerObject;
 export var RemoteFileOperations;
 
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
-class ProxyManager {
+const ProxyManager = GObject.registerClass({
+    GTypeName: 'DINGspaceProxyManager',
+    Signals: {'changed-status': {param_types: [GObject.TYPE_BOOLEAN]}},
+}, class ProxyManager extends GObject.Object {
     /*
     * This class manages a DBus object through a DBusProxy. Any access to the proxy when the
     * object isn't available results in a notification specifying that an specific program
@@ -57,6 +60,7 @@ class ProxyManager {
     * Also, every time the availability changes, the signal 'changed-status' is emitted.
     */
     constructor(dbusManager, serviceName, objectName, interfaceName, inSystemBus, programNeeded) {
+        super();
         this._dbusManager = dbusManager;
         this._serviceName = serviceName;
         this._objectName = objectName;
@@ -200,11 +204,13 @@ class ProxyManager {
         }
         return this._proxy;
     }
-}
-Signals.addSignalMethods(ProxyManager.prototype);
+});
 
 
-class DBusManager {
+const DBusManager = GObject.registerClass({
+    GTypeName: 'DINGspaceDBusManager',
+    Signals: {'changed-availability-local': {}, 'changed-availability-system': {}},
+}, class DBusManager extends GObject.Object {
     /*
     * This class manages all the DBus operations. A ProxyManager() class can subscribe to this to be notified
     * whenever a change in the bus has occurred (like a server has been added or removed). It also can ask
@@ -217,6 +223,7 @@ class DBusManager {
     * checkIsAvailable() to determine if the desired service is available in the system or not.
     */
     constructor() {
+        super();
         this._availableInSystemBus = [];
         this._availableInLocalBus = [];
         this._pendingLocalSignal = false;
@@ -439,8 +446,7 @@ class DBusManager {
          */
         this._notifyProxy.NotifyRemote('Desktop Icons', 0, '', header, text, [], {}, -1, () => {});
     }
-}
-Signals.addSignalMethods(DBusManager.prototype);
+});
 
 
 class DbusOperationsManager {

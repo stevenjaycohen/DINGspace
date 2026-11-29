@@ -27,10 +27,9 @@ import * as desktopIconItem from './desktopIconItem.js';
 import * as Prefs from './preferences.js';
 import * as Enums from './enums.js';
 
-const Signals = imports.signals;
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 
 export var stackItem = class extends desktopIconItem.desktopIconItem {
@@ -156,4 +155,3 @@ export var stackItem = class extends desktopIconItem.desktopIconItem {
         this._modifiedTime = time;
     }
 };
-Signals.addSignalMethods(stackItem.prototype);

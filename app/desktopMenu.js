@@ -31,9 +31,9 @@ import * as DesktopIconsUtil from './desktopIconsUtil.js';
 import * as MenuHelper from './menuHelper.js';
 import * as Enums from './enums.js';
 
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 export var DesktopMenu = class extends MenuHelper.MenuHelper {
     constructor(desktopManager, mainApp, dbusManager) {

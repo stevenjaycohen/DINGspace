@@ -17,7 +17,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 'use strict';
 import GObject from 'gi://GObject';
-const Gettext = imports.gettext;
+import Gettext from 'gettext';
 import Gio from 'gi://Gio';
 const GioSSS = Gio.SettingsSchemaSource;
 import GLib from 'gi://GLib';

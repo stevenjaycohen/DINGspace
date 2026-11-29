@@ -32,10 +32,9 @@ import * as Enums from './enums.js';
 import * as DBusUtils from './dbusUtils.js';
 import * as dndClipboardUtils from './dndClipboardUtils.js';
 
-const Signals = imports.signals;
-const Gettext = imports.gettext.domain('ding');
+import Gettext from 'gettext';
 
-const _ = Gettext.gettext;
+const _ = Gettext.domain('ding').gettext;
 
 export var FileItem = class extends desktopIconItem.desktopIconItem {
     constructor(desktopManager, file, fileInfo, fileExtra, custom) {
@@ -1038,4 +1037,3 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
             return false;
     }
 };
-Signals.addSignalMethods(FileItem.prototype);

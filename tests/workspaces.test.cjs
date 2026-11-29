@@ -79,12 +79,12 @@ async function fixture(activeIndex = 1) {
             get_window_actors: () => [...actors], get_current_time: () => 123},
         setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
         clearTimeout: id => GLib.source_remove(id),
-        imports: {gettext: {domain: () => ({gettext: text => text})}, signals: {addSignalMethods() {}}},
     });
     async function load(path, mocks, extraExports = '') {
         const module = new vm.SourceTextModule(readFileSync(resolve(__dirname, '..', path), 'utf8') + extraExports, {context});
         await module.link(specifier => {
-            const exports = mocks[specifier] || (specifier === './overviewBackground.js'
+            const exports = mocks[specifier] || (specifier === 'gettext'
+                ? {default: {domain: () => ({gettext: text => text})}} : specifier === './overviewBackground.js'
                 ? {OverviewBackground: class {}} : specifier === './backendProtocol.js'
                     ? {BACKEND_INTERFACE_VERSION: 1, BACKEND_INCOMPATIBLE_EXIT_STATUS: 78,
                         BACKEND_APPLICATION_ID: 'com.stevenjaycohen.dingspace'}
@@ -2252,4 +2252,151 @@ test('a spawn failure releases the launcher and reports the dependency instead o
     assert.equal(f.timers.size, 0);
     f.completeWait();
     while (f.reads.length) f.completeRead(null);
+});
+
+
+test('VisibleArea uses the Shell event emitter and still aggregates and removes reservations', async () => {
+    const f = await fixture();
+    const {VisibleArea} = await f.load('visibleArea.js', {
+        'resource:///org/gnome/shell/misc/signals.js': {EventEmitter: Signals},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'gi://GLib': {default: f.GLib},
+    });
+    const area = new VisibleArea();
+    assert.ok(area instanceof Signals);
+    let updates = 0;
+    area.connect('updated-usable-area', source => { assert.equal(source, area); updates++; });
+    area.setMarginsForExtension('one', {0: {top: 10, bottom: 0, left: 0, right: 20}});
+    area.setMarginsForExtension('two', {0: {top: 5, bottom: 3, left: 4, right: 30}});
+    assert.equal(f.timers.size, 1);
+    f.flush();
+    assert.equal(updates, 1);
+    assert.equal(area._usableAreas[0].top, 10);
+    assert.equal(area._usableAreas[0].right, 30);
+    area.setMarginsForExtension('two', null);
+    f.flush();
+    assert.equal(area._usableAreas[0].right, 20);
+    area.setMarginsForExtension('one', null);
+    area.disable();
+    assert.equal(f.timers.size, 0);
+});
+
+async function archiveImportFixture(available) {
+    const f = await fixture();
+    const metadata = [];
+    const requested = [];
+    const notifications = [];
+    class Widget extends Signals {
+        set_child() {} append() {} remove() {} show() {} present() {} hide() {}
+    }
+    const provider = {
+        Filter: {NONE: 0}, format_last: () => 1, filter_last: () => 0,
+        format_is_valid: format => format === 1, format_get_extension: () => 'zip',
+        filter_is_valid: () => false,
+    };
+    const {AutoAr} = await f.load('app/autoAr.js', {
+        'gi': {default: {require(name) {
+            requested.push(name);
+            if (!available) throw new Error('typelib unavailable');
+            return provider;
+        }}},
+        'gi://GObject': {default: {Object: Signals, TYPE_INT: 'int', registerClass(meta, type) {
+            metadata.push(meta); return type;
+        }}},
+        'gi://Gtk?version=4.0': {default: {
+            Window: Widget, Box: Widget, ScrolledWindow: Widget, Viewport: Widget,
+            Align: {CENTER: 0}, Orientation: {VERTICAL: 1}, PolicyType: {NEVER: 0, AUTOMATIC: 1},
+            ApplicationInhibitFlags: {LOGOUT: 1, SUSPEND: 2},
+        }},
+    });
+    const archive = new AutoAr({dbusManager: {doNotify: (...args) => notifications.push(args)},
+        mainApp: {inhibit: () => 1, uninhibit() {}},
+    });
+    return {...f, archive, metadata, requested, notifications};
+}
+
+test('optional archive GI loading handles an absent namespace without breaking startup', async () => {
+    const f = await archiveImportFixture(false);
+    assert.deepEqual(f.requested, ['GnomeAutoar']);
+    assert.equal(f.archive.checkAutoAr(), false);
+    assert.equal(f.notifications.length, 1);
+    assert.equal(f.archive.fileIsCompressed('file.zip'), false);
+});
+
+test('available archive namespace preserves format discovery and progress signal arguments', async () => {
+    const f = await archiveImportFixture(true);
+    assert.equal(f.archive.checkAutoAr(), true);
+    assert.equal(f.archive.fileIsCompressed('file.zip'), true);
+    assert.equal(f.archive.getFormatAndFilterForExtension('.zip').format, 1);
+    const counts = [];
+    const connection = f.archive.connect('progress-elements-changed', (source, count) => {
+        assert.equal(source, f.archive); counts.push(count);
+    });
+    f.archive.addProgress({}, 'test');
+    f.archive.removeProgress({});
+    assert.deepEqual(counts, [1, 0]);
+    f.archive.disconnect(connection);
+    f.archive.emit('progress-elements-changed', 4);
+    assert.deepEqual(counts, [1, 0]);
+    assert.deepEqual([...f.metadata[0].Signals['progress-elements-changed'].param_types], ['int']);
+    assert.equal(f.notifications.length, 0);
+});
+
+test('native app signal declarations retain D-Bus availability and proxy status behavior', async () => {
+    const f = await fixture();
+    const metadata = [];
+    const {DBusManager, ProxyManager} = await f.load('app/dbusUtils.js', {
+        'gi://GObject': {default: {Object: Signals, TYPE_BOOLEAN: 'bool', registerClass(meta, type) {
+            metadata.push(meta); return type;
+        }}},
+        'gi://GLib': {default: f.GLib},
+    }, '\nexport {DBusManager, ProxyManager};\n');
+    const manager = Reflect.construct(Signals, [], DBusManager);
+    manager._updateAllAvailabilities = () => {};
+    const emitted = [];
+    manager.connect('changed-availability-local', () => emitted.push('local'));
+    manager.connect('changed-availability-system', () => emitted.push('system'));
+    manager._emitChangedSignal(true);
+    manager._emitChangedSignal(false);
+    assert.equal(f.timers.size, 1);
+    f.flush();
+    assert.deepEqual(emitted, ['local', 'system']);
+    manager.checkIsAvailable = () => false;
+    const proxy = new ProxyManager(manager, 'service', '/path', 'interface', false, 'service');
+    proxy._available = true;
+    proxy._proxy = {};
+    const changes = [];
+    proxy.connect('changed-status', (source, value) => { assert.equal(source, proxy); changes.push(value); });
+    manager.emit('changed-availability-local');
+    assert.deepEqual(changes, [false]);
+    assert.equal(proxy.proxyNoCheck, null);
+    assert.deepEqual([...metadata[0].Signals['changed-status'].param_types], ['bool']);
+});
+
+test('uninstalled integration reference sends margins under its owner UUID and cleans up synchronously', async () => {
+    const f = await fixture();
+    const reservations = [];
+    const extension = {state: 1, stateObj: {DesktopIconsUsableArea: {
+        uuid: '130cbc66-235c-4bd6-8571-98d2d8bba5e2',
+        setMarginsForExtension: (uuid, margins) => reservations.push({uuid, margins}),
+    }}};
+    f.Main.extensionManager.extensions.set('dingspace', extension);
+    f.Main.extensionManager.getUuids = () => ['dingspace'];
+    const {DesktopIconsUsableAreaClass} = await f.load('integration/desktopIconsIntegration.js', {
+        'gi://GLib': {default: f.GLib},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/extensions/extension.js': {Extension: {lookupByURL: () => ({uuid: 'owner@test'})}},
+        'resource:///org/gnome/shell/misc/extensionUtils.js': {ExtensionState: {ACTIVE: 1}},
+    });
+    const helper = new DesktopIconsUsableAreaClass();
+    helper.setMargins(-1, 0, 0, 0, 48);
+    f.flush();
+    assert.equal(reservations.at(-1).uuid, 'owner@test');
+    assert.equal(reservations.at(-1).margins[-1].right, 48);
+    helper.setMargins(0, 10, 0, 0, 0);
+    assert.equal(f.timers.size, 1);
+    helper.destroy();
+    assert.equal(reservations.at(-1).margins, null);
+    assert.equal(f.timers.size, 0, 'destroy must not schedule a delayed cleanup');
+    assert.equal(f.Main.extensionManager.signals.size, 0);
 });

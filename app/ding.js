@@ -35,7 +35,7 @@ let errorFound = false;
 let asDesktop = false;
 let primaryIndex = 0;
 
-const fileProto = imports.system.version >= 17200
+const fileProto = System.version >= 17200
     ? Gio.File.prototype : Gio._LocalFilePrototype;
 Gio._promisify(fileProto, 'load_bytes_async');
 
@@ -190,13 +190,9 @@ if (asDesktop && extensionInterface !== BACKEND_INTERFACE_VERSION) {
 }
 GLib.set_application_name('Desktop');
 
-// this allows to import files from the current folder
-
-imports.searchPath.unshift(codePath);
-
 import * as DBusUtils from './dbusUtils.js';
 import * as Prefs from './preferences.js';
-const Gettext = imports.gettext;
+import Gettext from 'gettext';
 import * as PromiseUtils from './promiseUtils.js';
 
 PromiseUtils._promisify({keepOriginal: true}, Gio.FileEnumerator.prototype, 'close_async');
