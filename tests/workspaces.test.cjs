@@ -48,6 +48,7 @@ async function fixture(activeIndex = 1) {
     const display = new Signals();
     const windowManager = new Signals();
     const windowGroup = new Signals();
+    const stage = Object.assign(new Signals(), {is_grabbed: false});
     const actors = [];
     const timers = new Map();
     let timerId = 0;
@@ -75,7 +76,7 @@ async function fixture(activeIndex = 1) {
     };
     const context = vm.createContext({
         console, print: console.log, TextDecoder, TextEncoder,
-        global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup,
+        global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup, stage,
             get_window_actors: () => [...actors], get_current_time: () => 123},
         setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
         clearTimeout: id => GLib.source_remove(id),
@@ -194,11 +195,15 @@ async function fixture(activeIndex = 1) {
         is_fullscreen() { return this.fullscreen; }
         unmake_fullscreen() { this.fullscreen = false; this.emit('notify::fullscreen'); }
         get_maximize_flags() { return this.maximized; }
-        unmaximize() { this.maximized = 0; this.emit('notify::maximized-horizontally'); }
+        unmaximize(...args) {
+            assert.equal(args.length, 0, 'GNOME 51 unmaximize takes no arguments');
+            this.maximized = 0;
+            this.emit('notify::maximized-horizontally');
+        }
         move_frame(_user, x, y) { this.position = [x, y]; }
     }
     return {emulator, workspaces, manager, display, actors, timers, held, Window, load,
-        windowManager, windowGroup, Meta, GLib, Main,
+        windowManager, windowGroup, stage, Meta, GLib, Main,
         add(window) { display.emit('window-created', window); return window; },
         switchTo(index) { manager.active = workspaces[index]; manager.emit('active-workspace-changed'); },
         flush() {
@@ -656,6 +661,54 @@ test('empty workspace overview is deferred, coalesced, and never shown over occu
     behavior.disable();
     f.flush();
     assert.equal(f.Main.overview.shown, 1, 'turning off cancels pending Overview');
+});
+
+test('empty workspace overview waits for a stage grab and rechecks the final workspace', async () => {
+    const f = await behaviorsFixture(0);
+    f.add(new f.Window());
+    f.flush();
+    const behavior = new f.EmptyWorkspaceOverviewBehavior();
+    behavior.enable();
+    f.stage.is_grabbed = true;
+    f.switchTo(1);
+    f.flush();
+    assert.equal(f.Main.overview.shown, 0);
+    assert.equal(f.stage.signals.size, 1);
+    f.switchTo(0);
+    f.stage.is_grabbed = false;
+    f.stage.emit('notify::is-grabbed');
+    f.flush();
+    assert.equal(f.Main.overview.shown, 0);
+    assert.equal(f.stage.signals.size, 0);
+    f.stage.is_grabbed = true;
+    f.switchTo(1);
+    f.flush();
+    f.stage.is_grabbed = false;
+    f.stage.emit('notify::is-grabbed');
+    f.flush();
+    assert.equal(f.Main.overview.shown, 1);
+    assert.equal(f.stage.signals.size, 0);
+    f.Main.overview.visible = false;
+    f.stage.emit('notify::is-grabbed');
+    f.flush();
+    assert.equal(f.Main.overview.shown, 1, 'dismissing Overview must not reopen it');
+    behavior.disable();
+});
+
+test('disabling empty workspace overview cancels a deferred stage-grab listener', async () => {
+    const f = await behaviorsFixture(1);
+    const behavior = new f.EmptyWorkspaceOverviewBehavior();
+    behavior.enable();
+    f.stage.is_grabbed = true;
+    f.display.emit('window-left-monitor');
+    f.flush();
+    assert.equal(f.stage.signals.size, 1);
+    behavior.disable();
+    assert.equal(f.stage.signals.size, 0);
+    f.stage.is_grabbed = false;
+    f.stage.emit('notify::is-grabbed');
+    f.flush();
+    assert.equal(f.Main.overview.shown, 0);
 });
 
 test('Files stays put through maximization, fullscreen, restore, startup and unminimize', async () => {
@@ -2201,6 +2254,24 @@ test('cancelled dependency discovery cannot show a late notification after disab
     reject(new Error('late failure'));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.notifications.length, 0);
+});
+
+test('successful startup selects Desktop before waiting for its map; restarts and Overview mode do not', async () => {
+    for (const [pending, startOnDesktop] of [[true, true], [true, false], [false, true]]) {
+        const f = await subprocessFixture();
+        f.wrapper.destroy();
+        f.GLib.get_monotonic_time = () => 1000000;
+        f.GLib.get_home_dir = () => '/home/test';
+        const extension = new f.ExtensionClass({});
+        let activations = 0;
+        f.workspaces[0].activate = () => activations++;
+        extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient() {}};
+        extension.data.settings = {get_boolean: () => startOnDesktop};
+        extension.data.startupViewPending = pending;
+        extension._launchDesktopProcess({argv: ['/installed/app/ding.js', '-E']});
+        assert.equal(activations, pending && startOnDesktop ? 1 : 0);
+        extension.data.currentProcess.destroy();
+    }
 });
 
 test('Wayland launch retains authenticated ownership and stops on interface/interpreter failures', async () => {

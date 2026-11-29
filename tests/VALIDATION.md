@@ -1,10 +1,11 @@
 # Packaging and integration validation — 2026-11-29
 
-Items 15–18 are implemented. Live integration validation (item 19) remains partial.
+Items 1–18 are implemented. Item 19 has automated native coverage and still requires
+the manual checks below. Item 20's installation documentation and review notes are updated.
 
 ## Passed
 
-- 95 JavaScript regression tests and 12 Python installer tests.
+- 98 JavaScript regression tests and 12 Python installer tests.
 - Staged component builds and installation from both release artifacts.
 - Migration from the previous published bundle into an isolated prefix, including
   removal of the old bundled app and preservation of the original DING sentinel.
@@ -16,59 +17,92 @@ Items 15–18 are implemented. Live integration validation (item 19) remains par
   initial Desktop workspace, primary NORMAL/non-sticky classification, completed
   fade, monitor detection, native Alt-Tab inclusion, and registered app identity.
 
-## Incomplete live checks
+## Native integration runner
 
-The workspace-switch assertion failed because the probe required every secondary
-surface to be non-sticky. DINGspace has an explicit inhibition/unmapping workaround
-for implicitly sticky secondary-monitor windows. This probe did not establish whether
-there was a visible desktop leak; the native assertion needs refinement.
+`tests/run_gnome_integration.py` stages both components and starts a bounded headless
+GNOME Shell/Mutter 51.0 session. It uses private settings, D-Bus, runtime files, and a
+project-local test Desktop. It opens only its own Files, test-app, and preferences
+windows. It does not migrate or change the user's installed extension or normal Desktop.
+The script is executable (mode 755). Example commands:
 
-That stopped the live sequence before disabled-extension preferences, disable/re-enable,
-Files maximization/fullscreen, ordinary application movement, drag-and-drop, file
-operations, thumbnails, spatial persistence, and a fresh login could be verified.
+```bash
+python3 -B tests/run_gnome_integration.py --monitors 1
+python3 -B tests/run_gnome_integration.py --monitors 2
+python3 -B tests/run_gnome_integration.py --monitors 2 --all-monitor-workspaces
+```
 
-The session also reported that the existing `Meta.Window.unmaximize()` call passes an
-argument although GNOME 51 expects none. This remains a follow-up finding.
+The runner checks initial workspace membership, monitor surface count, absence of desktop
+surfaces on an empty workspace, Overview's selected workspace, dismissal, rapid navigation,
+the preference switch, native Desktop activation and Alt-Tab inclusion, first Files launch,
+Files maximization/fullscreen/restore, manually moved Files, ordinary app separation,
+dynamic workspace retention, disable/re-enable, and preferences with the extension disabled.
+It observes window state; it does not compare screenshots or simulate physical input.
 
-The headless test used private settings, D-Bus, runtime files, and a project-local test
-Desktop. The user's installed extension and normal Desktop were not migrated.
-End-user documentation and review preparation remain item 20; these archives should
-not be presented as fully live-validated releases yet.
+Final-source results:
 
-## Follow-up: Overview selects the previous workspace
+| Configuration | Native assertions |
+| --- | --- |
+| One virtual monitor | 24/24 passed |
+| Two virtual monitors, workspaces on primary only | 24/24 passed |
+| Two virtual monitors, workspaces on all monitors | 24/24 passed |
 
-User report: navigating right onto an empty workspace opens Overview with the previous
-workspace still selected. Expected: Overview opens with the newly selected empty
-workspace below the user. No behavior fix has been applied.
+All 40 frontend/backend/probe JavaScript files passed Node syntax checks. Targeted
+undefined-name linting passed for the changed runtime modules and native probe. Both
+release archives were rebuilt. Meson reported missing optional pkg-config/CMake discovery
+for gio-2.0; it found `glib-compile-schemas`, completed the build, and the resulting app ran
+in the native sessions. This was not a runtime GI failure.
 
-Verified code observations:
+The old assertion that every secondary surface must be non-sticky was incorrect.
+GNOME's primary-monitor-only workspace mode can make secondary windows implicitly sticky.
+The refined test verifies that the entire surface is absent off Desktop, rather than
+requiring a particular sticky property. Another assertion now compares current window
+membership after workspace reordering instead of retaining an obsolete workspace object.
 
-- `EmptyWorkspaceOverviewBehavior` in `workspaceBehaviors.js` schedules
-  `Main.overview.show()` in a GLib idle callback after `active-workspace-changed` or
-  `window-left-monitor`. That callback is not tied to completion of the workspace animation.
-- Installed GNOME Shell 51 `ui/workspacesView.js` updates Overview's scroll adjustment
-  in response to `switch-workspace`. Its `_onScrollAdjustmentChanged()` can activate
-  the workspace selected by that adjustment when it differs from the active workspace.
-- Shell's window-manager signals include `switch-workspace` and `kill-switch-workspace`,
-  but no workspace-animation-completed signal. Mutter's workspace manager also exposes
-  `workspace-switched`; its timing has not been established as an animation-completion
-  mechanism.
+## Verified fixes during item 19
 
-Working hypothesis, not a confirmed diagnosis: opening Overview while workspace state
-and its scroll adjustment are out of sync may select/reactivate the previous workspace.
-This specific report has not yet been reproduced in the isolated native test session.
+**Overview selecting the previous workspace:** reproduced before the change. Native events
+showed active workspace index 1, then Overview opening during the workspace animation,
+then active workspace and Overview's adjustment returning to index 0. The corrected
+`EmptyWorkspaceOverviewBehavior` waits for `Clutter.Stage.is_grabbed` to become false and
+rechecks the current workspace in an idle callback. It disconnects its temporary listener
+on replacement or disable. Opening Overview, dismissing it, rapid navigation, and turning
+the option off passed native checks. Production code uses no private Overview adjustment,
+fixed delay, or polling. The test reads the private adjustment only to observe selection.
 
-When resuming item 19:
+**Startup from another workspace:** enabling from Overview could leave the primary Desktop
+on workspace 1 without delivering a map event, so the startup view never completed. A
+successful initial launch now selects workspace 1 when Start on Desktop is enabled, allowing
+the normal map handler to finish. Missing dependencies, failed spawns, Overview startup
+mode, and ordinary post-startup restarts do not get this new workspace selection.
 
-1. Reproduce with keyboard navigation and touchpad gestures; record both the active
-   Mutter workspace and the workspace displayed in Overview before and after the switch.
-2. Establish the actual signal/animation order before selecting an implementation.
-   Do not assume `workspace-switched` means the animation has completed.
-3. Prefer a supported timing/selection mechanism. Avoid speculative delays, polling,
-   or private overrides unless the tradeoffs have been reviewed.
-4. Verify rapid back-and-forth navigation, occupied workspaces, closing the last window,
-   both monitor workspace modes, and turning the empty-workspace option off.
+**GNOME 51 API warning:** `Meta.Window.unmaximize()` now receives zero arguments. The
+previous call produced a native warning saying it expected zero and received one. Model
+tests enforce the current signature; subsequent native logs no longer showed that warning.
 
-When resuming item 20, explain the verified behavior plainly: moving to an empty
-workspace opens Overview on that empty workspace. Keep this finding unresolved until
-the native test confirms that behavior.
+Private nested sessions report missing portal/authentication services, occasional Mutter
+bad-serial ping warnings during automated window closure, and sometimes Shell teardown
+assertions after termination. These are recorded as harness/environment limitations,
+not evidence that a normal login/shutdown is validated.
+
+## Remaining manual checks for item 19
+
+These are required before calling the complete integration matrix verified:
+
+1. Physical keyboard shortcuts and touchpad gestures, including interrupted gestures.
+   The automated runner invokes Shell's workspace action, not physical input events.
+2. Real monitor hotplug, scaling, and mixed display arrangements; fixed-workspace mode.
+3. Drag-and-drop, context menus, Nautilus file operations, archives, thumbnails, and
+   spatial position persistence through a process/session restart using disposable files.
+4. Audible system-bell behavior, muted-sound fallback, and notification history in a
+   normal desktop session. The model tests cover notification handling.
+5. A fresh login/logout and subjective fade/Overview rendering; manual settings layout
+   inspection at different display sizes. The headless preferences check verifies opening,
+   not visual layout or every widget interaction.
+
+## Item 20: documentation and review preparation
+
+The README explains the two-part installation, migration, shared icon-position metadata,
+Desktop Settings, and the workspace features in user-facing language. CONTRIBUTING describes
+component builds, tests, artifacts, identity ownership, and the review-facing architecture.
+`BACKEND_INTERFACE.md` records the compatibility and launch contract. Upstream and feature
+credits remain intact. No review comment or release has been posted automatically.

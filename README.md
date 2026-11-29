@@ -47,11 +47,26 @@ have that option enabled. Your Files windows stay where you put them.
 
 ### From GNOME Extensions
 
-Once DINGspace is published, install it through [extensions.gnome.org](https://extensions.gnome.org/).
+DINGspace has two parts: the desktop application draws your icons, and the GNOME
+extension gives Desktop its workspace. **Install both parts.** The extension download
+alone does not include the desktop application.
+
+1. Download `dingspace-desktop.tar.gz` from this repository. Extract it into an empty
+   folder, open a terminal in that folder, and run `python3 install.py`. This installs
+   the desktop application for your user account.
+2. Install the extension through [extensions.gnome.org](https://extensions.gnome.org/).
+3. Turn off Desktop Icons NG (DING), if you use it, then turn on DINGspace.
+
+When updating from an older DINGspace that included the application, turn DINGspace
+off before installing. Log out and back in after the update so GNOME loads the new code.
+If the installer finds files it does not recognize, it stops and explains the problem;
+it does not overwrite them.
 
 If you already use Desktop Icons NG (DING), **turn it off before turning DINGspace on** in GNOME Extensions. This keeps the two extensions from drawing desktop icons at the same time.
 
-DING stays installed, and it keeps its own settings. DINGspace remembers where you placed your icons, so you can switch back if you prefer.
+DING stays installed, and it keeps its own settings. Desktop files and their saved icon
+positions are shared, so arranging icons in either extension can affect their positions
+when you switch back.
 
 A newly installed extension might require you to log out and back in before GNOME recognizes it.
 
@@ -68,12 +83,12 @@ the left, and desktop icons and Files options on the right.
 | Setting | What it does |
 | --- | --- |
 | **Start on Desktop** | Start on workspace 1. Turn this off to start in Activities Overview instead. |
-| **Move maximized and fullscreen windows to workspaces** | Give other apps their own workspaces when you make them fill the screen. Bring them back together when you make them smaller. Files stays where you put it. |
 | **Open Files on Desktop** | Open your first Files window on workspace 1. Turn this off to let Files open in the usual place. |
-| **Keep Files on its current workspace** | Keep Files where you put it when you make its window bigger or smaller. Turn this off to let it follow the workspace option above. |
 | **Hide Desktop from the dock** | Keep the dock clear while Desktop remains available in Alt-Tab and Overview. Turn this off to show its dock icon. |
 | **Desktop fade (seconds)** | Choose how gently Desktop appears: 0 to 5 seconds, in 0.1-second steps. The default is 2.5 seconds. Set it to 0 to turn the fade off and use GNOME's usual window-opening effect. |
-| **Show Overview on empty workspaces** | Open Activities Overview when you enter an empty workspace or the last application leaves it. |
+| **Keep Files on its current workspace** | Keep Files where you put it when you make its window bigger or smaller. Turn this off to let it follow the window workspace option below. |
+| **Show Overview on empty workspaces** | Open Activities Overview on the empty workspace you enter, or when its last window leaves. |
+| **Move maximized and fullscreen windows to workspaces** | Give other apps their own workspaces when you make them fill the screen. Bring them back together when you make them smaller. Files stays where you put it. |
 | **Use system bell for “Window is ready” alerts** | Play the system bell instead of a “Window is ready” popup. You stay with the app you are using. |
 
 **All seven switches are on by default, and the fade starts at 2.5 seconds.** You can change each option independently.
@@ -93,6 +108,7 @@ DINGspace is made for **GNOME Shell 51 on Wayland** and has been tested on **Deb
 You'll also need:
 
 - GNOME Files (Nautilus) for browsing and working with files
+- The separate DINGspace desktop application, GJS, GTK 4, and libadwaita
 - File Roller or GNOME AutoAr for working with archives
 - A Desktop folder in your home folder
 
@@ -123,6 +139,13 @@ If GNOME is configured to show only windows from the current workspace, it won't
 **What happens if I disable DINGspace?**
 
 Your desktop icons disappear while DINGspace is off. Your files stay where they are, and Files keeps working normally. Turn DINGspace back on to bring your desktop icons back.
+
+**Why does DINGspace say the desktop application is missing or incompatible?**
+
+Install the matching desktop application before enabling the extension. DINGspace checks
+that the two parts can work together and tells you if something is missing. After
+installing or repairing the application, turn DINGspace off and back on. It does not
+download software or keep trying to launch a broken installation.
 
 ## For developers and contributors
 

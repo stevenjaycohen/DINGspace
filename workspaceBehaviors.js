@@ -74,19 +74,31 @@ export class EmptyWorkspaceOverviewBehavior {
     }
 
     _queueOverview() {
+        global.stage.disconnectObject(this);
         if (this._pendingId)
             GLib.source_remove(this._pendingId);
 
         this._pendingId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._pendingId = 0;
             const workspace = global.workspace_manager.get_active_workspace();
-            if (workspace && workspace.n_windows === 0 && !Main.overview.visible)
-                Main.overview.show();
+            if (workspace && workspace.n_windows === 0 && !Main.overview.visible) {
+                // A workspace animation owns a stage grab. Opening Overview before
+                // it finishes can let Overview's adjustment select the old workspace.
+                if (global.stage.is_grabbed) {
+                    global.stage.connectObject('notify::is-grabbed', () => {
+                        if (!global.stage.is_grabbed)
+                            this._queueOverview();
+                    }, this);
+                } else {
+                    Main.overview.show();
+                }
+            }
             return GLib.SOURCE_REMOVE;
         });
     }
 
     disable() {
+        global.stage.disconnectObject(this);
         global.display.disconnectObject(this);
         global.workspace_manager.disconnectObject(this);
         if (this._pendingId) {

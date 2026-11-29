@@ -139,7 +139,7 @@ class ManageWindow {
 
     _unmaximizeDesktop() {
         if (this._window.get_maximize_flags())
-            this._window.unmaximize(Meta.MaximizeFlags.BOTH);
+            this._window.unmaximize();
     }
 
     destroy() {

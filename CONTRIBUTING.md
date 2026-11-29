@@ -4,26 +4,39 @@ See [README.md](README.md) for the user guide. This document covers installation
 
 ## Install from source
 
-If you're installing before the GNOME Extensions listing is available, clone this repository and run:
+With the build and runtime dependencies below installed, run these commands from this
+repository. The installer builds and installs both components for your user account:
 
 ```bash
+gnome-extensions disable dingspace@stevenjaycohen.com
 ./local_install.sh
 gnome-extensions disable ding@rastersoft.com
-gnome-extensions enable dingspace@stevenjaycohen.com
 ```
 
-Run these commands from the repository directory. Disable DING first if it is currently running. DINGspace's settings are separate from DING's, so existing DING preferences are not imported automatically.
+Skip a disable command if that extension is not installed. Then log out and back in
+before enabling DINGspace in GNOME Extensions. This is especially important when migrating
+from the older bundled application. The installer preserves settings and Desktop files,
+refuses unrecognized changes, and removes only recognized old bundled files.
+
+DINGspace's settings are separate from DING's; saved icon positions remain shared file
+metadata. See [the component interface guide](BACKEND_INTERFACE.md) for app-only and
+extension-only installations, discovery paths, and compatibility checks.
 
 ## Runtime requirements
 
 - GNOME Shell 51 on Wayland; tested on Debian Testing
+- GJS, GTK 4, libadwaita, and the GObject introspection libraries used by the desktop application
 - Nautilus (Debian package version 50 or later)
 - File Roller 3.38 or later, or GNOME AutoAr with its GObject introspection files
 - An existing Desktop folder
 
 ## How it works
 
-DINGspace contains a GTK4 desktop application and a GNOME Shell extension. Unlike DING's standard desktop window behavior, DINGspace uses native workspace membership for its desktop surfaces so they stay on workspace 1. GNOME Shell manages the workspace, Alt-Tab, and Overview interactions; the GTK application provides the icons and file operations.
+DINGspace has a separately installed GTK4 desktop application and a GNOME Shell
+extension. Unlike DING's standard desktop window behavior, DINGspace uses native
+workspace membership for its desktop surfaces so they stay on workspace 1. GNOME Shell
+manages the workspace, Alt-Tab, and Overview interactions; the GTK application provides
+the icons and file operations. The extension ZIP contains no GTK application code.
 
 The extension checks that desktop windows belong to its own Wayland client. On multi-monitor setups, it hides secondary desktop surfaces when you leave workspace 1 and restores them when you return.
 
@@ -43,20 +56,33 @@ fallback for small displays.
 
 ## Build and test locally
 
-Install the project's build dependencies, including Meson, Ninja, and gettext tools. Then run:
+Build dependencies are Python 3, Meson 1.1 or later, Ninja, gettext tools, and
+`glib-compile-schemas`. For a staged build that does not change your installed extension:
 
 ```bash
-meson setup --prefix="$HOME/.local/" --localedir=share/gnome-shell/extensions/dingspace@stevenjaycohen.com/locale .build
-ninja -C .build install
+meson setup .build --prefix=/dingspace
+meson compile -C .build
+meson install -C .build --destdir="$PWD/.stage" --no-rebuild
 ```
 
 Run the automated model tests with Node.js:
 
 ```bash
-node --experimental-vm-modules --test tests/*.test.cjs
+node --experimental-vm-modules tests/workspaces.test.cjs
+python3 -B -m unittest discover -s tests -p 'test_packaging.py'
 ```
 
-These tests use GNOME/Mutter substitutes and don't replace testing in a real GNOME 51 Wayland session. DINGspace has also been tested in GNOME 51/Wayland; see the test code for the automated coverage.
+The JavaScript tests use GNOME/Mutter substitutes. The installer tests use temporary
+prefixes. Neither replaces a real session test. An additional bounded integration runner
+starts a headless GNOME Shell 51 with private settings, D-Bus, Desktop files, and virtual
+monitors; it needs permission to run a nested graphical session:
+
+```bash
+python3 -B tests/run_gnome_integration.py --monitors 2
+```
+
+It does not install into the user's live session. See [validation results](tests/VALIDATION.md)
+for checks actually performed and remaining manual checks.
 
 To build a ZIP for [extensions.gnome.org](https://extensions.gnome.org/upload/), run:
 
@@ -64,23 +90,41 @@ To build a ZIP for [extensions.gnome.org](https://extensions.gnome.org/upload/),
 ./export-zip.sh --replace
 ```
 
-The upload archive, `dingspace@stevenjaycohen.com.zip`, is kept in the repository alongside
-the source. Before each release, rebuild it and commit it with the corresponding source
-changes. `--replace` replaces the previous ZIP only after a successful build; without that
-option the exporter refuses to overwrite it. Existing build staging directories are never
-replaced automatically.
+This builds two archives, kept in the repository alongside the source:
+
+- `dingspace@stevenjaycohen.com.zip`: the Shell extension for GNOME Extensions.
+- `dingspace-desktop.tar.gz`: the independently installable desktop application.
+
+Rebuild both before a release. `--replace` replaces the previous archives after building
+both successfully; without it, the exporter refuses to overwrite them. The builder uses
+its own temporary staging directory. Committing or publishing artifacts is a separate step.
 
 It includes the GSettings schema XML without the local build's `gschemas.compiled` cache.
 
-The `app/` JavaScript files are required by DINGspace's separate GTK4 desktop application.
-`extension.js` launches `app/ding.js` as a subprocess; that application loads its own modules.
-These files are therefore not all reachable through imports from Shell's `extension.js` or
-`prefs.js`. An import-reachability warning for them does not mean they can be removed or
-imported into the Shell process.
+The `app/` JavaScript files ship only in the application archive. `extension.js` discovers
+the installed application and launches its `app/ding.js` as an authenticated Wayland
+subprocess. GNOME Extensions preferences loads the application's shared settings UI without
+needing the desktop process to run. No installer or application payload is included in
+the extension ZIP.
 
 ## Application identity
 
-DINGspace registers its bundled `com.stevenjaycohen.dingspace.desktop` entry automatically for installs from GNOME Extensions, so GNOME can identify the desktop in Alt-Tab. It never overwrites an existing entry. The entry remains after disabling or uninstalling DINGspace; if you uninstall, you may remove it manually from `~/.local/share/applications/` (or your custom `XDG_DATA_HOME/applications/` location).
+The desktop application installer owns `com.stevenjaycohen.dingspace.desktop`, so GNOME
+can identify Desktop in Alt-Tab. The extension does not create application descriptors.
+The checked installer preserves customized descriptors. Disabling the extension stops
+its desktop process but leaves the application installed for the next enable.
+
+## Review notes
+
+The frontend and desktop application share interface version 1. Metadata deliberately
+omits an upload version; GNOME Extensions assigns its numeric version on upload.
+Application modules use ES imports; Shell event emitters and owned resources are cleaned
+up during disable. The private integration probe is test code and is not packaged.
+
+The empty-workspace Overview behavior waits for an existing stage grab to end before
+opening Overview, then rechecks the active workspace. This prevents a workspace animation
+and Overview from selecting different workspaces. It uses `Clutter.Stage.is_grabbed` and
+`notify::is-grabbed`, with no fixed animation delay or private animation override.
 
 ## Desktop launcher security
 

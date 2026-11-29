@@ -379,6 +379,10 @@ export default class DINGspace extends Extension {
             return;
         }
         this.data.x11Manager.setWaylandClient(this.data.currentProcess);
+        // A desktop on an inactive workspace may not receive a map event.
+        // Select its workspace after a successful launch so startup can finish.
+        if (this.data.startupViewPending && this.data.settings.get_boolean('start-on-desktop'))
+            global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());
     }
 }
 
