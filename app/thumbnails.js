@@ -28,8 +28,8 @@ export var ThumbnailLoader = class {
         this._timeoutValue = 5000;
         this._codePath = codePath;
         this._thumbList = [];
-        this._thumbnailScriptWatch = null;
-        this._running = false;
+        this._requests = new Map();
+        this._activeRequest = null;
         if (!GnomeDesktop) {
             desktopManager.dbusManager.doNotify(_('GnomeDesktop-4.0 GIR file not found'),
                 _('GnomeDesktop-4.0.gir file is missing. Please, install the required package in your system.'));
@@ -45,139 +45,189 @@ export var ThumbnailLoader = class {
         }
     }
 
-    _generateThumbnail(file, resolve) {
-        this._thumbList.push([file, resolve]);
-        if (!this._running)
+    _generateThumbnail(file, resolve, owner) {
+        // Snapshot the input: queued work must not keep a desktop icon alive.
+        const request = {
+            data: {
+                file: file.file, uri: file.uri, path: file.path,
+                modifiedTime: file.modifiedTime, displayName: file.displayName,
+            },
+            owner, resolve, work: new Gio.Cancellable(), timeout: 0, process: null,
+        };
+        this._requests.set(owner, request);
+        this._thumbList.push(request);
+        if (!this._activeRequest)
+            this._launchNewBuild();
+    }
+
+    cancel(cancellable) {
+        cancellable.cancel();
+        const request = this._requests.get(cancellable);
+        if (request)
+            this._finishRequest(request, null);
+    }
+
+    _finishRequest(request, thumbnail) {
+        if (!this._requests.delete(request.owner))
+            return;
+        const active = this._activeRequest === request;
+        if (active)
+            this._activeRequest = null;
+        this._thumbList = this._thumbList.filter(item => item !== request);
+        this._removeTimeout(request);
+        request.work.cancel();
+        if (request.process) {
+            request.process.force_exit();
+            request.process = null;
+        }
+        request.resolve(thumbnail);
+        request.resolve = null;
+        if (active)
             this._launchNewBuild();
     }
 
     _launchNewBuild() {
-        let file, resolve;
-        do {
-            if (this._thumbList.length === 0) {
-                this._running = false;
-                return;
+        const request = this._thumbList.shift();
+        if (!request)
+            return;
+        this._activeRequest = request;
+        if (request.owner.is_cancelled()) {
+            this._finishRequest(request, null);
+            return;
+        }
+        try {
+            const file = request.data;
+            if (!file.file.query_exists(null) ||
+                this._thumbnailFactoryLarge.has_valid_failed_thumbnail(file.uri, file.modifiedTime)) {
+                this._finishRequest(request, null);
+            } else if (this._useAsyncAPI) {
+                this._createThumbnailAsync(request);
+            } else {
+                this._createThumbnailSubprocess(request);
             }
-            // if the file disappeared while waiting in the queue, don't refresh the thumbnail
-            [file, resolve] = this._thumbList.shift();
-            if (file._destroyed)
-                continue;
-
-            if (file.file.query_exists(null)) {
-                if (this._thumbnailFactoryLarge.has_valid_failed_thumbnail(file.uri, file.modifiedTime)) {
-                    this._resolveThumbnail(file, resolve);
-                    continue;
-                } else {
-                    break;
-                }
-            }
-        } while (true);
-        this._running = true;
-        if (this._useAsyncAPI)
-            this._createThumbnailAsync(file, resolve);
-        else
-            this._createThumbnailSubprocess(file, resolve);
+        } catch (error) {
+            print(`Error starting thumbnail: ${error.message}`);
+            this._finishRequest(request, null);
+        }
     }
 
-    _createThumbnailAsync(file, resolve) {
+    _startTimeout(request, expired) {
+        request.timeout = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._timeoutValue, () => {
+            request.timeout = 0;
+            print(`Timeout while generating thumbnail for ${request.data.displayName}`);
+            expired();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _createThumbnailAsync(request) {
+        const file = request.data;
         const fileInfo = file.file.query_info('standard::content-type,time::modified', Gio.FileQueryInfoFlags.NONE, null);
-        this._doCancel = new Gio.Cancellable();
         const modifiedTime = fileInfo.get_attribute_uint64('time::modified');
-        this._thumbnailFactoryLarge.generate_thumbnail_async(file.uri, fileInfo.get_content_type(), this._doCancel, (obj, res) => {
-            this._removeTimeout();
+        this._startTimeout(request, () => request.work.cancel());
+        this._thumbnailFactoryLarge.generate_thumbnail_async(file.uri, fileInfo.get_content_type(), request.work, (obj, res) => {
             try {
                 const thumbnailPixbuf = obj.generate_thumbnail_finish(res);
-                this._thumbnailFactoryLarge.save_thumbnail_async(thumbnailPixbuf, file.uri, modifiedTime, this._doCancel, (obj2, res2) => {
-                    obj2.save_thumbnail_finish(res2);
-                    this._resolveThumbnail(file, resolve);
-                    this._launchNewBuild();
+                if (this._activeRequest !== request)
+                    return;
+                this._thumbnailFactoryLarge.save_thumbnail_async(thumbnailPixbuf, file.uri, modifiedTime, request.work, (obj2, res2) => {
+                    try {
+                        obj2.save_thumbnail_finish(res2);
+                        if (this._activeRequest === request)
+                            this._completeThumbnail(request);
+                    } catch (error) {
+                        if (this._activeRequest === request)
+                            this._createFailedThumbnailAsync(request, modifiedTime);
+                    }
                 });
-            } catch (e) {
-                print(`Error while creating thumbnail: ${e.message}\n${e.stack}`);
-                this._createFailedThumbnailAsync(file, modifiedTime, resolve);
+            } catch (error) {
+                if (this._activeRequest === request)
+                    this._createFailedThumbnailAsync(request, modifiedTime);
             }
-        });
-        this._timeoutID = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._timeoutValue, () => {
-            print(`Timeout while generating thumbnail for ${file.displayName}`);
-            this._timeoutID = 0;
-            this._doCancel.cancel();
-            this._createFailedThumbnailAsync(file, modifiedTime, resolve);
-            return false;
         });
     }
 
-    _createFailedThumbnailAsync(file, modifiedTime, resolve) {
-        this._doCancel = new Gio.Cancellable();
-        this._thumbnailFactoryLarge.create_failed_thumbnail_async(file.uri, modifiedTime, this._doCancel, (obj, res) => {
+    _createFailedThumbnailAsync(request, modifiedTime) {
+        this._removeTimeout(request);
+        request.work = new Gio.Cancellable();
+        this._startTimeout(request, () => this._finishRequest(request, null));
+        this._thumbnailFactoryLarge.create_failed_thumbnail_async(request.data.uri, modifiedTime, request.work, (obj, res) => {
             try {
                 obj.create_failed_thumbnail_finish(res);
-                this._resolveThumbnail(file, resolve);
-            } catch (e) {
-                print(`Error while creating failed thumbnail: ${e.message}\n${e.stack}`);
-                resolve(null);
-            }
-            this._launchNewBuild();
-        });
-    }
-
-    _createThumbnailSubprocess(file, resolve) {
-        const args = [];
-        args.push(GLib.build_filenamev([this._codePath, 'createThumbnail.js']));
-        args.push(file.path);
-        this._proc = new Gio.Subprocess({argv: args});
-        this._proc.init(null);
-        this._proc.wait_check_async(null, (source, result) => {
-            this._removeTimeout();
-            try {
-                const result2 = source.wait_check_finish(result);
-                if (result2) {
-                    const status = source.get_status();
-                    if (status === 0)
-                        this._resolveThumbnail(file, resolve);
-                } else {
-                    print(`Failed to generate thumbnail for ${file.displayName}`);
-                    resolve(null);
-                }
             } catch (error) {
-                print(`Exception when generating thumbnail for ${file.displayName}: ${error}`);
-                resolve(null);
+                if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    print(`Error while creating failed thumbnail: ${error.message}`);
             }
-            this._launchNewBuild();
-        });
-        this._timeoutID = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._timeoutValue, () => {
-            print(`Timeout while generating thumbnail for ${file.displayName}`);
-            this._timeoutID = 0;
-            this._proc.force_exit();
-            this._thumbnailFactoryLarge.create_failed_thumbnail(file.uri, file.modifiedTime);
-            return false;
+            if (this._activeRequest === request)
+                this._finishRequest(request, null);
         });
     }
 
-    _removeTimeout() {
-        if (this._timeoutID !== 0) {
-            GLib.source_remove(this._timeoutID);
-            this._timeoutID = 0;
+    _createThumbnailSubprocess(request) {
+        const file = request.data;
+        const args = [GLib.build_filenamev([this._codePath, 'createThumbnail.js']), file.path];
+        request.process = new Gio.Subprocess({argv: args});
+        request.process.init(null);
+        this._startTimeout(request, () => request.process.force_exit());
+        request.process.wait_check_async(request.work, (source, result) => {
+            try {
+                const success = source.wait_check_finish(result);
+                if (this._activeRequest !== request)
+                    return;
+                request.process = null;
+                if (success)
+                    this._completeThumbnail(request);
+                else
+                    this._finishRequest(request, null);
+            } catch (error) {
+                if (this._activeRequest !== request)
+                    return;
+                request.process = null;
+                try {
+                    if (!request.owner.is_cancelled())
+                        this._thumbnailFactoryLarge.create_failed_thumbnail(file.uri, file.modifiedTime);
+                } catch (markerError) {
+                    print(`Error while creating failed thumbnail: ${markerError.message}`);
+                } finally {
+                    this._finishRequest(request, null);
+                }
+            }
+        });
+    }
+
+    _removeTimeout(request) {
+        if (request.timeout) {
+            GLib.source_remove(request.timeout);
+            request.timeout = 0;
         }
+    }
+
+    _completeThumbnail(request) {
+        if (!this._resolveThumbnail(request.data, thumbnail => this._finishRequest(request, thumbnail)))
+            this._finishRequest(request, null);
     }
 
     _resolveThumbnail(file, resolve) {
         let thumbnail = this._thumbnailFactoryLarge.lookup(file.uri, file.modifiedTime);
-        if (thumbnail === null) {
+        if (thumbnail === null)
             thumbnail = this._thumbnailFactoryNormal.lookup(file.uri, file.modifiedTime);
-            if (thumbnail === null)
-                return false;
-        }
+        if (thumbnail === null)
+            return false;
         resolve(thumbnail);
         return true;
     }
 
-    getThumbnail(file) {
+    getThumbnail(file, cancellable = new Gio.Cancellable()) {
         return new Promise(resolve => {
+            if (cancellable.is_cancelled()) {
+                resolve(null);
+                return;
+            }
             try {
                 if (!this._resolveThumbnail(file, resolve)) {
                     if (!this._thumbnailFactoryLarge.has_valid_failed_thumbnail(file.uri, file.modifiedTime) &&
                         this._thumbnailFactoryLarge.can_thumbnail(file.uri, file.attributeContentType, file.modifiedTime))
-                        this._generateThumbnail(file, resolve);
+                        this._generateThumbnail(file, resolve, cancellable);
                     else
                         resolve(null);
                 }

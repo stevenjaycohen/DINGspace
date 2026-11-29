@@ -21,6 +21,7 @@ import GObject from 'gi://GObject';
 import Gsk from 'gi://Gsk';
 import Gtk from 'gi://Gtk?version=4.0';
 import Gdk from 'gi://Gdk?version=4.0';
+import Gio from 'gi://Gio';
 import Graphene from 'gi://Graphene';
 
 import * as Prefs from './preferences.js';
@@ -40,7 +41,7 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
     constructor(desktopManager, desktopName, desktopDescription, asDesktop) {
         super();
         this._signalIds = [];
-        this._destroying = false;
+        this._dropCancellables = new Set();
         this._desktopManager = desktopManager;
         this._desktopName = desktopName;
         this._asDesktop = asDesktop;
@@ -62,9 +63,6 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
         this.setOverviewActive(this._desktopManager.desktopOverviewActive);
         this._window.set_resizable(false);
         this.connectSignal(this._window, 'close-request', () => {
-            if (this._destroying)
-                return false;
-
             if (this._asDesktop) {
                 // Do not destroy window when closing if the instance is working as desktop
                 return true;
@@ -222,9 +220,16 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
     }
 
     destroy() {
-        this._destroying = true;
+        for (const cancellable of this._dropCancellables)
+            cancellable.cancel();
+        this._dropCancellables.clear();
         this.disconnectAllSignals();
         this._window.destroy();
+        this._window = null;
+        this._container = null;
+        this._paintContainer = null;
+        this._fileItems = {};
+        this._desktopManager = null;
     }
 
     setDropDestination(dropDestination) {
@@ -250,8 +255,16 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
         });
 
         this.connectSignal(dropTarget, 'drop', async (widget, drop, x, y) => {
-            const dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, x, y);
-            if (dropInfo === null)
+            const cancellable = new Gio.Cancellable();
+            const pendingDrops = this._dropCancellables;
+            pendingDrops.add(cancellable);
+            let dropInfo;
+            try {
+                dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, cancellable);
+            } finally {
+                pendingDrops.delete(cancellable);
+            }
+            if (cancellable.is_cancelled() || dropInfo === null)
                 return false;
 
             x = this._elementWidth * Math.floor(x / this._elementWidth);
@@ -379,9 +392,6 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
     }
 
     _addFileItemTo(fileItem, column, row, coordinatesAction) {
-        if (this._destroying)
-            return;
-
         const localX = Math.floor(this._width * column / this._maxColumns);
         const localY = Math.floor(this._height * row / this._maxRows);
         this._container.put(fileItem.container, localX + elementSpacing, localY + elementSpacing);

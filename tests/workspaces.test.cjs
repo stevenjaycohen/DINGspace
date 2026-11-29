@@ -32,6 +32,12 @@ class Signals {
     }
 }
 
+class Cancellable {
+    constructor() { this.cancelled = false; }
+    cancel() { this.cancelled = true; }
+    is_cancelled() { return this.cancelled; }
+}
+
 async function fixture(activeIndex = 1) {
     const workspaces = [{id: 0}, {id: 1}, {id: 2}];
     const manager = Object.assign(new Signals(), {
@@ -68,14 +74,14 @@ async function fixture(activeIndex = 1) {
         wm: {keepWorkspaceAlive: (workspace, duration) => held.push({workspace, duration})},
     };
     const context = vm.createContext({
-        console, global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup,
+        console, print: console.log, global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup,
             get_window_actors: () => [...actors], get_current_time: () => 123},
         setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
         clearTimeout: id => GLib.source_remove(id),
-        imports: {gettext: {domain: () => ({gettext: text => text})}},
+        imports: {gettext: {domain: () => ({gettext: text => text})}, signals: {addSignalMethods() {}}},
     });
-    async function load(path, mocks) {
-        const module = new vm.SourceTextModule(readFileSync(resolve(__dirname, '..', path), 'utf8'), {context});
+    async function load(path, mocks, extraExports = '') {
+        const module = new vm.SourceTextModule(readFileSync(resolve(__dirname, '..', path), 'utf8') + extraExports, {context});
         await module.link(specifier => {
             const exports = mocks[specifier] || (specifier === './overviewBackground.js'
                 ? {OverviewBackground: class {}} : {default: {}});
@@ -357,6 +363,7 @@ test('extension enable reaches startup handling without the removed Meta global 
     const layoutManager = new Signals();
     layoutManager._startingUp = true;
     const {default: Extension} = await f.load('extension.js', {
+        'gi://Gio': {default: {Cancellable}},
         'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
         'resource:///org/gnome/shell/ui/main.js': {layoutManager},
         './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
@@ -1058,6 +1065,7 @@ async function startupFixture(on) {
     f.workspaces[0].activate = () => { activations++; f.manager.active = f.workspaces[0]; };
     f.Main.overview.hide = () => { f.Main.overview.visible = false; };
     const {default: Extension} = await f.load('extension.js', {
+        'gi://Gio': {default: {Cancellable}},
         'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
         'resource:///org/gnome/shell/ui/main.js': f.Main,
         './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
@@ -1068,6 +1076,7 @@ async function startupFixture(on) {
         './desktopDock.js': {DesktopDock: class {}},
     });
     const extension = new Extension({});
+    extension.data.launchCancellable = new Cancellable();
     extension.data.startupViewPending = true;
     extension.data.settings = {get_boolean: key => {
         assert.equal(key, 'start-on-desktop'); return on;
@@ -1080,7 +1089,6 @@ test('desktop launch waits for application registration to finish', async () => 
     let finish;
     const pending = new Promise(resolve => { finish = resolve; });
     extension.data.desktopEntryRegistration = {ready: () => pending};
-    extension.data.isEnabled = true;
     let launches = 0;
     extension._launchDesktopProcess = () => launches++;
     extension.launchDesktop();
@@ -1100,7 +1108,6 @@ test('disable while registration is pending prevents a late desktop launch', asy
         ready: () => pending,
         disable() { disabled++; return pending; },
     };
-    extension.data.isEnabled = true;
     extension.data.x11Manager = {disable() {}};
     extension.data.visibleArea = {disable() {}};
     extension.killCurrentProcess = () => {};
@@ -1679,3 +1686,414 @@ test('wallpaper CSS updates for light/dark and background changes, and disconnec
 });
 
 module.exports = {fixture};
+
+
+test('re-enable cannot revive a launch awaiting the previous registration', async () => {
+    const {extension} = await startupFixture(true);
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    extension.data.desktopEntryRegistration = {ready: () => pending};
+    let launches = 0;
+    extension._launchDesktopProcess = () => launches++;
+    extension.launchDesktop();
+    extension.data.launchCancellable.cancel();
+    extension.data.launchCancellable = new Cancellable();
+    extension.launchDesktop();
+    finish();
+    await pending;
+    assert.equal(launches, 1, 'only the new enable cycle may launch');
+});
+
+async function subprocessFixture() {
+    const f = await fixture();
+    const reads = [];
+    let wait;
+    let closes = 0;
+    let exits = 0;
+    const signals = [];
+    const cancelled = () => Object.assign(new Error('cancelled'), {matches: () => true});
+    const stream = {
+        read_line_async(_priority, cancellable, callback) { reads.push({cancellable, callback}); },
+        read_line_finish_utf8(result) {
+            if (result.error) throw result.error;
+            return [result.line, result.line?.length ?? 0];
+        },
+        close() { closes++; },
+    };
+    const process = {
+        get_stdout_pipe: () => stream,
+        wait_async(cancellable, callback) { wait = {cancellable, callback}; },
+        wait_finish(result) { if (result.error) throw result.error; return true; },
+        send_signal: signal => signals.push(signal),
+        force_exit: () => signals.push('force'),
+    };
+    f.Main.layoutManager.monitors = [{}];
+    const {LaunchSubprocess} = await f.load('extension.js', {
+        'gi://Gio': {default: {
+            Cancellable, IOErrorEnum: {CANCELLED: 1},
+            SubprocessFlags: {STDOUT_PIPE: 1, STDERR_MERGE: 2},
+            SubprocessLauncher: class {close() {} set_cwd() {}},
+            DataInputStream: {new: () => stream},
+        }},
+        'gi://GLib': {default: f.GLib},
+        'gi://Meta': {default: {WaylandClient: {new_subprocess: () => ({
+            get_subprocess: () => process, owns_window: () => true,
+        })}}},
+        'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
+        './overviewStyle.js': {OverviewStyle: class {}},
+        './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
+    }, '\nexport {LaunchSubprocess};\n');
+    const wrapper = new LaunchSubprocess(0, 'test', () => exits++);
+    wrapper.spawnv(['desktop']);
+    return {...f, wrapper, process, stream, reads, signals,
+        closes: () => closes, exits: () => exits,
+        completeRead(line) {
+            const read = reads.shift();
+            read.callback(stream, read.cancellable.is_cancelled() ? {error: cancelled()} : {line});
+        },
+        completeWait() {
+            wait.callback(process, wait.cancellable.is_cancelled() ? {error: cancelled()} : {});
+        },
+    };
+}
+
+test('subprocess EOF closes its pipe instead of scheduling another read', async () => {
+    const f = await subprocessFixture();
+    f.completeRead(null);
+    assert.equal(f.reads.length, 0);
+    assert.equal(f.closes(), 1);
+    f.wrapper.destroy();
+    assert.equal(f.timers.size, 0);
+});
+
+test('subprocess destroy cancels wait/read/watchdog and prevents relaunch', async () => {
+    const f = await subprocessFixture();
+    assert.equal(f.timers.size, 1);
+    f.wrapper.destroy();
+    assert.equal(f.timers.size, 0);
+    assert.deepEqual(f.signals, [15]);
+    f.completeWait();
+    f.completeRead('late output');
+    assert.equal(f.closes(), 1);
+    assert.equal(f.exits(), 0);
+    assert.equal(f.wrapper.subprocess, null);
+    assert.equal(f.wrapper._waylandClient, null);
+});
+
+test('natural subprocess exit releases resources and invokes its owner once', async () => {
+    const f = await subprocessFixture();
+    f.completeWait();
+    f.completeRead(null);
+    assert.equal(f.exits(), 1);
+    assert.equal(f.timers.size, 0);
+    assert.equal(f.closes(), 1);
+    assert.deepEqual(f.signals, [], 'do not signal a process already reaped');
+});
+
+async function thumbnailFixture(asyncAPI = true) {
+    const f = await fixture();
+    const jobs = [];
+    const cache = new Map();
+    let failed = 0;
+    const cancelled = () => Object.assign(new Error('cancelled'), {matches: () => true});
+    const factory = {
+        lookup: uri => cache.get(uri) ?? null,
+        can_thumbnail: () => true,
+        has_valid_failed_thumbnail: () => false,
+        generate_thumbnail_async(uri, contentType, cancellable, callback) {
+            jobs.push({kind: 'generate', uri, cancellable, callback});
+        },
+        generate_thumbnail_finish(result) { if (result.error) throw result.error; return {}; },
+        save_thumbnail_async(_pixbuf, uri, _modified, cancellable, callback) {
+            jobs.push({kind: 'save', uri, cancellable, callback});
+        },
+        save_thumbnail_finish(result) { if (result.error) throw result.error; },
+        create_failed_thumbnail_async(uri, _modified, cancellable, callback) {
+            failed++; jobs.push({kind: 'failed', uri, cancellable, callback});
+        },
+        create_failed_thumbnail_finish(result) { if (result.error) throw result.error; },
+        create_failed_thumbnail() { failed++; },
+    };
+    if (!asyncAPI) delete factory.generate_thumbnail_async;
+    const processes = [];
+    const Gio = {Cancellable, FileQueryInfoFlags: {NONE: 0}, IOErrorEnum: {CANCELLED: 1},
+        Subprocess: class {
+            constructor() { this.killed = false; processes.push(this); }
+            init() {}
+            wait_check_async(cancellable, callback) { this.wait = {cancellable, callback}; }
+            wait_check_finish(result) { if (result.error) throw result.error; return true; }
+            force_exit() { this.killed = true; }
+        },
+    };
+    const GLib = {...f.GLib, build_filenamev: parts => parts.join('/')};
+    const {ThumbnailLoader} = await f.load('app/thumbnails.js', {
+        'gi://Gio': {default: Gio}, 'gi://GLib': {default: GLib},
+        'gi://GnomeDesktop?version=4.0': {default: {
+            DesktopThumbnailSize: {NORMAL: 1, LARGE: 2},
+            DesktopThumbnailFactory: {new: () => factory},
+        }},
+    });
+    const loader = new ThumbnailLoader({}, '/app');
+    const file = (uri = 'file:///image') => ({
+        uri, path: '/image', displayName: 'image', modifiedTime: 12, attributeContentType: 'image/png',
+        file: {query_exists: () => true, query_info: () => ({
+            get_attribute_uint64: () => 12, get_content_type: () => 'image/png',
+        })},
+    });
+    return {...f, loader, jobs, cache, file, processes, failed: () => failed,
+        complete() {
+            const job = jobs.shift();
+            job.callback(factory, job.cancellable.is_cancelled() ? {error: cancelled()} : {});
+        },
+    };
+}
+
+test('thumbnail queue snapshots inputs and cancellation removes a queued icon immediately', async () => {
+    const f = await thumbnailFixture();
+    const first = new Cancellable();
+    const second = new Cancellable();
+    const one = f.loader.getThumbnail(f.file(), first);
+    const file = f.file('file:///second');
+    const two = f.loader.getThumbnail(file, second);
+    assert.notEqual(f.loader._thumbList[0].data, file);
+    f.loader.cancel(second);
+    assert.equal(await two, null);
+    assert.equal(f.loader._thumbList.length, 0);
+    f.loader.cancel(first);
+    assert.equal(await one, null);
+    f.complete();
+    assert.equal(f.failed(), 0, 'cancellation must not mark a valid file as failed');
+    assert.equal(f.timers.size, 0);
+});
+
+test('cancelling an active thumbnail cannot disturb the next job with a late completion', async () => {
+    const f = await thumbnailFixture();
+    const token = new Cancellable();
+    const one = f.loader.getThumbnail(f.file(), token);
+    const two = f.loader.getThumbnail(f.file('file:///next'), new Cancellable());
+    f.loader.cancel(token);
+    assert.equal(await one, null);
+    f.complete(); // cancelled generation from the first job
+    assert.equal(f.loader._activeRequest.data.uri, 'file:///next');
+    f.complete(); // next generation -> save
+    f.cache.set('file:///next', '/cache/next');
+    f.complete();
+    assert.equal(await two, '/cache/next');
+    assert.equal(f.failed(), 0);
+    assert.equal(f.timers.size, 0);
+    assert.equal(f.loader._requests.size, 0);
+});
+
+test('thumbnail timeout marks failure once and always settles the waiting promise', async () => {
+    const f = await thumbnailFixture();
+    const pending = f.loader.getThumbnail(f.file(), new Cancellable());
+    const [id, timeout] = [...f.timers][0];
+    f.timers.delete(id);
+    timeout();
+    f.complete(); // cancelled generation -> one failed marker
+    assert.equal(f.failed(), 1);
+    f.complete();
+    assert.equal(await pending, null);
+    assert.equal(f.loader._requests.size, 0);
+    assert.equal(f.timers.size, 0);
+});
+
+test('cancelling a subprocess thumbnail terminates the helper and ignores its late wait', async () => {
+    const f = await thumbnailFixture(false);
+    const token = new Cancellable();
+    const pending = f.loader.getThumbnail(f.file(), token);
+    const proc = f.processes[0];
+    f.loader.cancel(token);
+    assert.equal(await pending, null);
+    assert.equal(proc.killed, true);
+    const error = Object.assign(new Error('cancelled'), {matches: () => true});
+    proc.wait.callback(proc, {error});
+    assert.equal(f.failed(), 0);
+    assert.equal(f.timers.size, 0);
+});
+
+
+async function iconLifecycleFixture() {
+    const f = await fixture();
+    const signalManager = await f.load('app/signalManager.js', {});
+    const Gio = {Cancellable, IOErrorEnum: {CANCELLED: 1}, FileQueryInfoFlags: {NONE: 0}};
+    const {desktopIconItem} = await f.load('app/desktopIconItem.js', {
+        'gi://Gio': {default: Gio},
+        './signalManager.js': signalManager,
+        './enums.js': {FileType: {USER_DIRECTORY_TRASH: 1}},
+        './preferences.js': {nautilusSettings: {get_string: () => 'always'}},
+    });
+    let finishThumbnail;
+    const thumbnail = new Promise(resolve => { finishThumbnail = resolve; });
+    const manager = {thumbnailLoader: {
+        getThumbnail: () => thumbnail, cancel: token => token.cancel(),
+    }};
+    const item = new desktopIconItem(manager, 0);
+    item.container = {};
+    item._icon = {set_paintable() { assert.fail('released icon must not be updated'); }};
+    item._fileInfo = {get_attribute_as_string: () => null};
+    return {...f, Gio, signalManager, desktopIconItem, item, finishThumbnail};
+}
+
+test('destroying an icon cancels its thumbnail continuation before releasing GTK references', async () => {
+    const f = await iconLifecycleFixture();
+    const pending = f.item._updateIcon();
+    const token = f.item._iconCancellable;
+    const lifetime = f.item._itemCancellable;
+    f.item._onDestroy();
+    f.finishThumbnail('/late/thumbnail');
+    await pending;
+    assert.equal(token.is_cancelled(), true);
+    assert.equal(lifetime.is_cancelled(), true);
+    assert.equal(f.item.container, null);
+    assert.equal(f.item._desktopManager, null);
+    assert.equal(f.item._signal_list.length, 0);
+});
+
+test('successful image IO delivered after icon destruction cannot touch the released widget', async () => {
+    const f = await iconLifecycleFixture();
+    let complete;
+    const bytes = new Promise(resolve => { complete = resolve; });
+    const token = new Cancellable();
+    f.item._iconCancellable = token;
+    const pending = f.item._loadImageAsIcon({load_bytes_async: () => bytes}, token);
+    f.item._onDestroy();
+    complete([{}]);
+    assert.equal(await pending, false);
+});
+
+test('stale metadata success neither updates a destroyed icon nor clears a replacement request', async () => {
+    const f = await iconLifecycleFixture();
+    const {FileItem} = await f.load('app/fileItem.js', {
+        'gi://Gio': {default: f.Gio},
+        'gi://GLib': {default: f.GLib},
+        './desktopIconItem.js': {desktopIconItem: f.desktopIconItem},
+        './enums.js': {DEFAULT_ATTRIBUTES: 'standard::*'},
+    });
+    Object.setPrototypeOf(f.item, FileItem.prototype);
+    const queries = [];
+    let updates = 0;
+    const file = {
+        query_info_async(_attributes, _flags, _priority, token, callback) { queries.push({token, callback}); },
+        query_info_finish: result => result,
+    };
+    f.item._file = file;
+    f.item._updateMetadataFromFileInfo = () => updates++;
+    f.item._updateName = () => updates++;
+    f.item._refreshMetadataAsync(false);
+    f.item._refreshMetadataAsync(false);
+    const current = f.item._queryFileInfoCancellable;
+    queries[0].callback(file, {});
+    assert.equal(f.item._queryFileInfoCancellable, current);
+    assert.equal(updates, 0);
+    f.item._onDestroy();
+    queries[1].callback(file, {});
+    assert.equal(updates, 0);
+    assert.equal(current.is_cancelled(), true);
+});
+
+test('destroying a grid cancels a pending drop before disconnecting and releasing its window', async () => {
+    const f = await fixture();
+    const signalManager = await f.load('app/signalManager.js', {});
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const {DesktopGrid} = await f.load('app/desktopGrid.js', {
+        'gi://GObject': {default: {registerClass() {}}},
+        'gi://Gio': {default: {Cancellable}},
+        'gi://Gtk?version=4.0': {default: {
+            Widget: class {}, DropTargetAsync: class extends Signals {set_actions() {} set_formats() {}},
+        }},
+        'gi://Gdk?version=4.0': {default: {ContentFormats: {new: () => ({})}, DragAction: {MOVE: 1, COPY: 2, ASK: 4}}},
+        './signalManager.js': signalManager,
+        './enums.js': {MIME_TYPES: []},
+        './dndClipboardUtils.js': {manageIconDrop: () => pending},
+    });
+    const grid = Object.create(DesktopGrid.prototype);
+    Object.assign(grid, {_signal_list: [], _dropCancellables: new Set(), _fileItems: {},
+        _desktopManager: {}, _container: {}, _paintContainer: {},
+        _window: {destroy() { assert.equal(grid._signal_list.length, 0); }},
+    });
+    let target;
+    grid.setDropDestination({add_controller(value) { target = value; }, add_css_class() {}});
+    const handler = [...target.signals.values()].find(signal => signal.name === 'drop').fn;
+    const dropping = handler(target, {}, 0, 0);
+    const token = [...grid._dropCancellables][0];
+    grid.destroy();
+    finish({action: 1});
+    assert.equal(await dropping, false);
+    assert.equal(token.is_cancelled(), true);
+    assert.equal(grid._window, null);
+    assert.equal(grid._desktopManager, null);
+    assert.equal(target.signals.size, 0);
+});
+
+test('cancelled drop IO is closed and finishes unsuccessfully without starting a file operation', async () => {
+    const f = await fixture();
+    const token = new Cancellable();
+    let complete;
+    let closed = 0;
+    let usedToken;
+    const stream = {
+        read_bytes_async(_size, _priority, cancellable, callback) { usedToken = cancellable; complete = callback; },
+        read_bytes_finish(result) { throw result.error; },
+        close() { closed++; },
+    };
+    const {readAll} = await f.load('app/fileUtils.js', {'gi://GLib': {default: f.GLib}});
+    const {manageIconDrop} = await f.load('app/dndClipboardUtils.js', {
+        'gi://GLib': {default: f.GLib},
+        'gi://Gdk?version=4.0': {default: {DragAction: {is_unique: () => true, COPY: 1}}},
+        './fileUtils.js': {readAll}, './enums.js': {MIME_TYPES: []},
+    });
+    const finishes = [];
+    const drop = {
+        get_actions: () => 1,
+        read_async_promise: async (_types, _priority, cancellable) => {
+            assert.equal(cancellable, token); return [stream, 'text/uri-list'];
+        },
+        finish: action => finishes.push(action),
+    };
+    const pending = manageIconDrop({}, drop, token);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(usedToken, token);
+    token.cancel();
+    complete(stream, {error: new Error('cancelled')});
+    assert.equal(await pending, null);
+    assert.equal(closed, 1);
+    assert.deepEqual(finishes, [0]);
+});
+
+
+test('removing an icon disconnects destruction handlers before removing its widget', async () => {
+    const f = await iconLifecycleFixture();
+    const widget = new Signals();
+    f.item.container = widget;
+    f.item.connectSignal(widget, 'destroy', () => f.item._onDestroy());
+    f.item._grid = {removeItem(item) {
+        assert.equal(item.container, widget, 'widget is available until it is detached');
+        assert.equal(widget.signals.size, 0, 'removal cannot re-enter destruction');
+        widget.emit('destroy');
+    }};
+    f.item.removeFromGrid(true);
+    assert.equal(f.item.container, null);
+});
+
+test('manager clears visible and stacked references before destroying each icon once', async () => {
+    const f = await fixture();
+    const {DesktopManager} = await f.load('app/desktopManager.js', {});
+    const manager = Object.create(DesktopManager.prototype);
+    const destroyed = [];
+    const item = id => ({removeFromGrid(destroy) {
+        assert.equal(manager._fileList.length, 0);
+        assert.equal(manager._allFileList, null);
+        assert.equal(destroy, true);
+        destroyed.push(id);
+    }});
+    const visible = item('visible');
+    const hidden = item('stacked');
+    manager._fileList = [visible];
+    manager._allFileList = [visible, hidden];
+    manager._removeAllFilesFromGrids();
+    assert.deepEqual(destroyed, ['visible', 'stacked']);
+});

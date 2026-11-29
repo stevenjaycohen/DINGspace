@@ -25,20 +25,20 @@ function fileOperation(file, start, finish, ...args) {
     });
 }
 
-async function ensureDirectory(directory) {
+async function ensureDirectory(directory, cancellable) {
     try {
         await fileOperation(directory, 'make_directory_async', 'make_directory_finish',
-            GLib.PRIORITY_DEFAULT, null);
+            GLib.PRIORITY_DEFAULT, cancellable);
     } catch (error) {
         if (isIoError(error, Gio.IOErrorEnum.EXISTS))
             return;
         if (!isIoError(error, Gio.IOErrorEnum.NOT_FOUND))
             throw error;
 
-        await ensureDirectory(directory.get_parent());
+        await ensureDirectory(directory.get_parent(), cancellable);
         try {
             await fileOperation(directory, 'make_directory_async', 'make_directory_finish',
-                GLib.PRIORITY_DEFAULT, null);
+                GLib.PRIORITY_DEFAULT, cancellable);
         } catch (retryError) {
             if (!isIoError(retryError, Gio.IOErrorEnum.EXISTS))
                 throw retryError;
@@ -57,9 +57,10 @@ export class DesktopEntryRegistration {
         this._pending = Promise.resolve();
     }
 
-    enable() {
-        this._pending = this._pending.then(() => this._install()).catch(error => {
-            console.warn(`DINGspace: unable to register Desktop application: ${error.message}`);
+    enable(cancellable = null) {
+        this._pending = this._pending.then(() => this._install(cancellable)).catch(error => {
+            if (!isIoError(error, Gio.IOErrorEnum.CANCELLED))
+                console.warn(`DINGspace: unable to register Desktop application: ${error.message}`);
         });
         return this._pending;
     }
@@ -74,13 +75,13 @@ export class DesktopEntryRegistration {
         return this._pending;
     }
 
-    async _install() {
-        await ensureDirectory(this._target.get_parent());
+    async _install(cancellable) {
+        await ensureDirectory(this._target.get_parent(), cancellable);
 
         try {
             // No OVERWRITE flag: preserve even a different or user-modified entry.
             await fileOperation(this._source, 'copy_async', 'copy_finish',
-                this._target, Gio.FileCopyFlags.NONE, GLib.PRIORITY_DEFAULT, null, null);
+                this._target, Gio.FileCopyFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable, null);
         } catch (error) {
             if (isIoError(error, Gio.IOErrorEnum.EXISTS))
                 return;

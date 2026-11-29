@@ -212,7 +212,7 @@ export function loadDragData({fileList, specialFilesSelected}) {
  * @param {FileItem} fileItem
  * @param {Gdk.Drop} drop
  */
-export async function manageIconDrop(fileItem, drop) {
+export async function manageIconDrop(fileItem, drop, cancellable = null) {
     let gdkDropAction = drop.get_actions();
     if (!Gdk.DragAction.is_unique(gdkDropAction)) {
         if (((gdkDropAction & Gdk.DragAction.COPY) !== 0) && ((gdkDropAction & Gdk.DragAction.MOVE) !== 0))
@@ -221,9 +221,13 @@ export async function manageIconDrop(fileItem, drop) {
     const gdkReturnAction = Gdk.DragAction.COPY;
 
     try {
-        const [dropData, mimetype] = await drop.read_async_promise(Enums.MIME_TYPES, GLib.PRIORITY_DEFAULT, null);
+        const [dropData, mimetype] = await drop.read_async_promise(Enums.MIME_TYPES, GLib.PRIORITY_DEFAULT, cancellable);
 
-        const data = await FileUtils.readAll(dropData);
+        const data = await FileUtils.readAll(dropData, cancellable);
+        if (cancellable && cancellable.is_cancelled()) {
+            drop.finish(0);
+            return null;
+        }
         const textDecoder = new TextDecoder();
         const decodedData = textDecoder.decode(data);
         const fileList = [];
@@ -257,7 +261,8 @@ export async function manageIconDrop(fileItem, drop) {
             'data': decodedData,
         };
     } catch (e) {
-        console.error(e);
+        if (!cancellable || !cancellable.is_cancelled())
+            console.error(e);
         drop.finish(0);
     }
     return null;

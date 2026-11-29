@@ -250,6 +250,10 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
             this._setMetadataTrustedCancellable.cancel();
             this._setMetadataTrustedCancellable = null;
         }
+        if (this._setMetadataSandboxingCancellable) {
+            this._setMetadataSandboxingCancellable.cancel();
+            this._setMetadataSandboxingCancellable = null;
+        }
         if (this._realizeId && this.container) {
             this.container.disconnect(this._realizeId);
             this._realizeId = 0;
@@ -306,22 +310,21 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
     }
 
     _refreshMetadataAsync(rebuild) {
-        if (this._destroyed)
-            return;
-
-
         if (this._queryFileInfoCancellable)
             this._queryFileInfoCancellable.cancel();
 
-        this._queryFileInfoCancellable = new Gio.Cancellable();
+        const cancellable = new Gio.Cancellable();
+        this._queryFileInfoCancellable = cancellable;
         this._file.query_info_async(Enums.DEFAULT_ATTRIBUTES,
             Gio.FileQueryInfoFlags.NONE,
             GLib.PRIORITY_DEFAULT,
-            this._queryFileInfoCancellable,
+            cancellable,
             (source, result) => {
                 try {
-                    this._queryFileInfoCancellable = null;
                     let newFileInfo = source.query_info_finish(result);
+                    if (cancellable.is_cancelled())
+                        return;
+                    this._queryFileInfoCancellable = null;
                     this._updateMetadataFromFileInfo(newFileInfo);
                     newFileInfo = undefined;
                     if (rebuild) {
@@ -598,8 +601,16 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
         });
 
         this.connectSignal(dropTarget, 'drop', async (widget, drop, x, y) => {
-            const dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, x, y);
-            if (dropInfo === null)
+            const cancellable = new Gio.Cancellable();
+            const pendingDrops = this._dropCancellables;
+            pendingDrops.add(cancellable);
+            let dropInfo;
+            try {
+                dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, cancellable);
+            } finally {
+                pendingDrops.delete(cancellable);
+            }
+            if (cancellable.is_cancelled() || dropInfo === null)
                 return false;
 
 
@@ -643,16 +654,20 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
         if (!this._file.query_exists(null))
             return false;
 
-        this._queryTrashInfoCancellable = new Gio.Cancellable();
+        const cancellable = new Gio.Cancellable();
+        this._queryTrashInfoCancellable = cancellable;
 
         this._file.query_info_async(Enums.DEFAULT_ATTRIBUTES,
             Gio.FileQueryInfoFlags.NONE,
             GLib.PRIORITY_DEFAULT,
-            this._queryTrashInfoCancellable,
+            cancellable,
             (source, result) => {
                 try {
+                    const fileInfo = source.query_info_finish(result);
+                    if (cancellable.is_cancelled())
+                        return;
                     this._queryTrashInfoCancellable = null;
-                    this._fileInfo = source.query_info_finish(result);
+                    this._fileInfo = fileInfo;
                     this._updateIcon().catch(e => {
                         print(`Exception while updating the trash icon: ${e.message}\n${e.stack}`);
                     });
@@ -670,9 +685,6 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
      ***********************/
 
     onAttributeChanged() {
-        if (this._destroyed)
-            return;
-
         if (this._isDesktopFile)
             this._refreshMetadataAsync(true);
     }
@@ -718,17 +730,20 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
          * it.
          */
         if (this.metadataTrusted && !this._attributeCanExecute) {
+            const cancellable = this._itemCancellable;
             const info = new Gio.FileInfo();
             const newUnixMode = this._unixmode | Enums.S_IXUSR;
             info.set_attribute_uint32(Gio.FILE_ATTRIBUTE_UNIX_MODE, newUnixMode);
             this._file.set_attributes_async(info,
                 Gio.FileQueryInfoFlags.NONE,
                 GLib.PRIORITY_LOW,
-                null,
+                cancellable,
                 (source, result) => {
                     try {
                         source.set_attributes_finish(result);
                     } catch (error) {
+                        if (cancellable.is_cancelled())
+                            return;
                         const title = _('Failed to set execution flag');
                         const err = error.message;
                         const logError = `${title}: ${err}`;
@@ -892,21 +907,24 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
         if (this._setMetadataTrustedCancellable)
             this._setMetadataTrustedCancellable.cancel();
 
-        this._setMetadataTrustedCancellable = new Gio.Cancellable();
+        const cancellable = new Gio.Cancellable();
+        this._setMetadataTrustedCancellable = cancellable;
         const info = new Gio.FileInfo();
         info.set_attribute_string('metadata::trusted',
             value ? 'true' : 'false');
         this._file.set_attributes_async(info,
             Gio.FileQueryInfoFlags.NONE,
             GLib.PRIORITY_LOW,
-            this._setMetadataTrustedCancellable,
+            cancellable,
             (source, result) => {
                 try {
-                    this._setMetadataTrustedCancellable = null;
                     source.set_attributes_finish(result);
+                    if (cancellable.is_cancelled())
+                        return;
+                    this._setMetadataTrustedCancellable = null;
                     this._refreshMetadataAsync(true);
                 } catch (error) {
-                    if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+                    if (!cancellable.is_cancelled() && !error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
                         const title = _('Failed to set metadata::trusted flag');
                         const err = error.message;
                         const logError = `${title}: ${err}`;
@@ -926,21 +944,24 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
         if (this._setMetadataSandboxingCancellable)
             this._setMetadataSandboxingCancellable.cancel();
 
-        this._setMetadataSandboxingCancellable = new Gio.Cancellable();
+        const cancellable = new Gio.Cancellable();
+        this._setMetadataSandboxingCancellable = cancellable;
         const info = new Gio.FileInfo();
         info.set_attribute_string('metadata::nosandbox',
             value ? 'false' : 'true');
         this._file.set_attributes_async(info,
             Gio.FileQueryInfoFlags.NONE,
             GLib.PRIORITY_LOW,
-            this._setMetadataSandboxingCancellable,
+            cancellable,
             (source, result) => {
                 try {
-                    this._setMetadataSandboxingCancellable = null;
                     source.set_attributes_finish(result);
+                    if (cancellable.is_cancelled())
+                        return;
+                    this._setMetadataSandboxingCancellable = null;
                     this._refreshMetadataAsync(true);
                 } catch (error) {
-                    if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+                    if (!cancellable.is_cancelled() && !error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
                         const title = _('Failed to set metadata::sandbox flag');
                         const err = error.message;
                         const logError = `${title}: ${err}`;

@@ -111,13 +111,13 @@ export async function deleteFile(file, info = null, cancellable = null,
  * @param {Gio.InputStream} stream The stream from where read data
  * @returns An Uint8Array with all the read data
  */
-export async function readAll(stream) {
+export async function readAll(stream, cancellable = null) {
     const chunks = [];
     let totalLength = 0;
     try {
         while (true) {
             const readData = await new Promise((resolve, reject) => {
-                stream.read_bytes_async(8192, GLib.PRIORITY_DEFAULT, null, (obj, result) => {
+                stream.read_bytes_async(8192, GLib.PRIORITY_DEFAULT, cancellable, (obj, result) => {
                     try {
                         resolve(obj.read_bytes_finish(result));
                     } catch (e) {

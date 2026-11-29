@@ -255,6 +255,7 @@ export var DesktopManager = class {
             this._sigtermID = signalAdd(GLib.PRIORITY_DEFAULT, 15, () => {
                 GLib.source_remove(this._sigtermID);
                 this._overviewBackground.destroy();
+                this._removeAllFilesFromGrids();
                 for (const desktop of this._desktops)
                     desktop.destroy();
 
@@ -1181,10 +1182,14 @@ export var DesktopManager = class {
     }
 
     _removeAllFilesFromGrids() {
-        for (const fileItem of this._fileList)
-            fileItem.removeFromGrid(true);
-
+        const files = new Set([...this._fileList, ...(this._allFileList ?? [])]);
         this._fileList = [];
+        this._allFileList = null;
+        this.stackInitialCoordinates = null;
+        this._lastSelected = null;
+        this.dragItem = null;
+        for (const fileItem of files)
+            fileItem.removeFromGrid(true);
     }
 
     async _updateDesktop() {
@@ -1210,8 +1215,13 @@ export var DesktopManager = class {
                 break;
             }
             fileList = await this._doReadAsync();
-            if (this._forcedExit)
+            if (this._forcedExit) {
+                if (fileList) {
+                    for (const item of fileList)
+                        item._onDestroy();
+                }
                 return;
+            }
 
             if (fileList !== null) {
                 if (!this._desktopFilesChanged)
@@ -1317,9 +1327,6 @@ export var DesktopManager = class {
     }
 
     _drawDesktop(fileList) {
-        // Clear stacking data that references items about to be destroyed
-        this._allFileList = null;
-        this.stackInitialCoordinates = null;
         this._selectedFiles = this.getCurrentSelection(true);
         if (this._renameWindow) {
             // disconnect the popup from the fileItem to avoid it being

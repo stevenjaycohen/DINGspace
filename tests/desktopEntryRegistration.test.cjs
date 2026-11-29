@@ -19,7 +19,7 @@ function fixture(existing = undefined) {
     const warnings = [];
     const Gio = {
         FileCopyFlags: {NONE: 0},
-        IOErrorEnum: {EXISTS: 'EXISTS', NOT_FOUND: 'NOT_FOUND'},
+        IOErrorEnum: {EXISTS: 'EXISTS', NOT_FOUND: 'NOT_FOUND', CANCELLED: 'CANCELLED'},
         io_error_quark: () => 'io',
     };
     function ioError(code) {
@@ -33,10 +33,13 @@ function fixture(existing = undefined) {
             const parent = this.name.slice(0, this.name.lastIndexOf('/')) || '/';
             return new File(parent);
         }
-        _async(callback, work) {
+        _async(callback, work, cancellable) {
             queueMicrotask(() => {
                 let result;
-                try { result = {value: work()}; } catch (error) { result = {error}; }
+                try {
+                    if (cancellable && cancellable.is_cancelled()) throw ioError('CANCELLED');
+                    result = {value: work()};
+                } catch (error) { result = {error}; }
                 callback(this, result);
             });
         }
@@ -45,7 +48,7 @@ function fixture(existing = undefined) {
                 throw result.error;
             return result.value;
         }
-        make_directory_async(_priority, _cancellable, callback) {
+        make_directory_async(_priority, cancellable, callback) {
             this._async(callback, () => {
                 if (directories.has(this.name))
                     throw ioError('EXISTS');
@@ -53,10 +56,10 @@ function fixture(existing = undefined) {
                     throw ioError('NOT_FOUND');
                 directories.add(this.name);
                 return true;
-            });
+            }, cancellable);
         }
         make_directory_finish(result) { return this._finish(result); }
-        copy_async(destination, flags, _priority, _cancellable, _progress, callback) {
+        copy_async(destination, flags, _priority, cancellable, _progress, callback) {
             this._async(callback, () => {
                 assert.equal(flags, Gio.FileCopyFlags.NONE, 'never replace existing files');
                 if (!files.has(this.name))
@@ -67,7 +70,7 @@ function fixture(existing = undefined) {
                     throw ioError('NOT_FOUND');
                 files.set(destination.name, files.get(this.name));
                 return true;
-            });
+            }, cancellable);
         }
         copy_finish(result) { return this._finish(result); }
     }
@@ -159,4 +162,16 @@ test('registration errors do not prevent startup', async () => {
     assert.equal(f.files.has(TARGET), false);
     assert.ok(f.warnings.some(message => message.includes('unable to register')));
     await registration.disable();
+});
+
+
+test('cancelled registration stops filesystem work and allows a fresh enable', async () => {
+    const f = fixture();
+    const registration = await f.ready;
+    const cancellable = {is_cancelled: () => true};
+    await registration.enable(cancellable);
+    assert.equal(f.files.has(TARGET), false);
+    assert.deepEqual(f.warnings, []);
+    await registration.enable();
+    assert.equal(f.files.get(TARGET), ORIGINAL);
 });

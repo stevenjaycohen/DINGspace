@@ -44,7 +44,9 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
         super();
         this._desktopManager = desktopManager;
         this._fileExtra = fileExtra;
-        this._loadThumbnailDataCancellable = null;
+        this._iconCancellable = null;
+        this._itemCancellable = new Gio.Cancellable();
+        this._dropCancellables = new Set();
         this._queryFileInfoCancellable = null;
         this._grid = null;
         this._lastClickTime = 0;
@@ -55,7 +57,6 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
         this._isSpecial = false;
         this._savedCoordinates = null;
         this._dropCoordinates = null;
-        this._destroyed = false;
         this._relativeX = 0.5;
     }
 
@@ -64,16 +65,22 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
      ***********************/
 
     removeFromGrid(callOnDestroy) {
+        if (callOnDestroy) {
+            this._onDestroy();
+            return;
+        }
         if (this._grid) {
             this._grid.removeItem(this);
             this._grid = null;
         }
-        if (callOnDestroy)
-            this._onDestroy();
     }
 
     _destroy() {
-        this._destroyed = true;
+        this._itemCancellable.cancel();
+        this._itemCancellable = null;
+        for (const cancellable of this._dropCancellables)
+            cancellable.cancel();
+        this._dropCancellables.clear();
         /* Regular file data */
         if (this._queryFileInfoCancellable) {
             this._queryFileInfoCancellable.cancel();
@@ -81,20 +88,17 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
         }
 
         /* Thumbnailing */
-        if (this._loadThumbnailDataCancellable) {
-            this._loadThumbnailDataCancellable.cancel();
-            this._loadThumbnailDataCancellable = null;
-        }
+        this._cancelIconUpdate();
         /* Disconnect signals */
         this.disconnectAllSignals();
-        this.container = null;
-        this._icon = null;
-        this._label = null;
-        this._containerRectangle = null;
         if (this._grid) {
             this._grid.removeItem(this);
             this._grid = null;
         }
+        this.container = null;
+        this._icon = null;
+        this._label = null;
+        this._containerRectangle = null;
         this._desktopManager = null;
         this._fileExtra = null;
         this._savedCoordinates = null;
@@ -102,8 +106,7 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
     }
 
     _onDestroy() {
-        if (!this._destroyed)
-            this._destroy();
+        this._destroy();
     }
 
     /** *********************
@@ -453,9 +456,9 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
     }
 
     async _updateIcon() {
-        if (this._destroyed)
-            return;
-
+        this._cancelIconUpdate();
+        const cancellable = new Gio.Cancellable();
+        this._iconCancellable = cancellable;
 
         const isNotTrusted = (this._isDesktopFile && !this.trustedDesktopFile) || (this._isAppImageFile && !this.trustedAppImageFile);
 
@@ -465,8 +468,8 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
                 if (customIcon && (customIcon !== '')) {
                     const customIconFile = Gio.File.new_for_uri(customIcon);
                     if (customIconFile.query_exists(null)) {
-                        const loadedImage = await this._loadImageAsIcon(customIconFile);
-                        if (loadedImage || this._destroyed)
+                        const loadedImage = await this._loadImageAsIcon(customIconFile, cancellable);
+                        if (loadedImage || cancellable.is_cancelled())
                             return;
                     }
                 }
@@ -474,7 +477,7 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
         } catch (error) {
             console.error(error, `Error while updating icon: ${error.message}`);
         }
-        if (this._destroyed)
+        if (cancellable.is_cancelled())
             return;
 
 
@@ -486,14 +489,14 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
         let iconSet = false;
         if (!isNotTrusted) {
             if (Prefs.nautilusSettings.get_string('show-image-thumbnails') !== 'never') {
-                const thumbnail = await this._desktopManager.thumbnailLoader.getThumbnail(this);
-                if (this._destroyed)
+                const thumbnail = await this._desktopManager.thumbnailLoader.getThumbnail(this, cancellable);
+                if (cancellable.is_cancelled())
                     return;
 
                 if (thumbnail !== null) {
                     const thumbnailFile = Gio.File.new_for_path(thumbnail);
-                    iconSet = await this._loadImageAsIcon(thumbnailFile);
-                    if (this._destroyed)
+                    iconSet = await this._loadImageAsIcon(thumbnailFile, cancellable);
+                    if (cancellable.is_cancelled())
                         return;
                 }
             }
@@ -521,15 +524,17 @@ export var desktopIconItem = class desktopIconItem extends SignalManager.SignalM
         return this._fileInfo.get_icon();
     }
 
-    async _loadImageAsIcon(imageFile) {
-        if (this._loadThumbnailDataCancellable)
-            this._loadThumbnailDataCancellable.cancel();
+    _cancelIconUpdate() {
+        if (this._iconCancellable) {
+            this._desktopManager.thumbnailLoader.cancel(this._iconCancellable);
+            this._iconCancellable = null;
+        }
+    }
 
-        this._loadThumbnailDataCancellable = new Gio.Cancellable();
-
+    async _loadImageAsIcon(imageFile, cancellable) {
         try {
-            const [thumbnailData] = await imageFile.load_bytes_async(this._loadThumbnailDataCancellable);
-            if (this._destroyed)
+            const [thumbnailData] = await imageFile.load_bytes_async(cancellable);
+            if (cancellable.is_cancelled())
                 return false;
 
 

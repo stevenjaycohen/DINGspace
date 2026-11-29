@@ -37,11 +37,10 @@ export default class DINGspace extends Extension {
         super(metadata);
         this.DesktopIconsUsableArea = null;
         this.data = {};
-        this.data.isEnabled = false;
         this.data.launchDesktopId = 0;
         this.data.currentProcess = null;
         this.data.desktopEntryRegistration = null;
-        this.data.launchGeneration = 0;
+        this.data.launchCancellable = null;
 
         /* The constructor of the EmulateX11 class only initializes some
         * internal properties, but nothing else. In fact, it has its own
@@ -54,7 +53,7 @@ export default class DINGspace extends Extension {
     }
 
     enable() {
-        this.data.launchGeneration++;
+        this.data.launchCancellable = new Gio.Cancellable();
         if (!this.data.x11Manager)
             this.data.x11Manager = new EmulateX11.EmulateX11WindowType();
 
@@ -82,8 +81,8 @@ export default class DINGspace extends Extension {
             this.data.workspaceBehaviors = null;
         }
         this.DesktopIconsUsableArea = null;
-        this.data.isEnabled = false;
-        this.data.launchGeneration++;
+        this.data.launchCancellable.cancel();
+        this.data.launchCancellable = null;
         this.killCurrentProcess();
         this.data.desktopEntryRegistration?.disable();
         this.data.x11Manager.disable();
@@ -136,6 +135,8 @@ export default class DINGspace extends Extension {
         }
         global.workspace_manager.disconnectObject(this);
         global.window_manager.disconnectObject(this);
+        this.data.x11Manager = null;
+        this.data.visibleArea = null;
     }
 
     /**
@@ -151,7 +152,7 @@ export default class DINGspace extends Extension {
         // application's .desktop identity before launching the GTK process.
         if (!this.data.desktopEntryRegistration)
             this.data.desktopEntryRegistration = new DesktopEntryRegistration(this.path);
-        this.data.desktopEntryRegistration.enable();
+        this.data.desktopEntryRegistration.enable(this.data.launchCancellable);
 
         this.data.x11Manager.enable();
         this.data.settings = this.getSettings('org.gnome.shell.extensions.dingspace');
@@ -197,7 +198,6 @@ export default class DINGspace extends Extension {
         this.data.scaleFactorId = St.ThemeContext.get_for_stage(global.stage).connect('notify::scale-factor',
             () => this.updateDesktopGeometry());
 
-        this.data.isEnabled = true;
         if (this.data.launchDesktopId) {
             GLib.source_remove(this.data.launchDesktopId);
             this.data.launchDesktopId = 0;
@@ -241,11 +241,8 @@ export default class DINGspace extends Extension {
         }
 
         // kill the desktop program. It will be reloaded automatically.
-        if (this.data.currentProcess && this.data.currentProcess.subprocess) {
-            this.data.currentProcess.cancel_timer();
-            this.data.currentProcess.cancellable.cancel();
-            this.data.currentProcess.subprocess.send_signal(15);
-        }
+        if (this.data.currentProcess)
+            this.data.currentProcess.destroy();
         this.data.currentProcess = null;
         this.data.x11Manager.setWaylandClient(null);
     }
@@ -326,19 +323,19 @@ export default class DINGspace extends Extension {
      * @param {int} reloadTime
      */
     doRelaunch(reloadTime) {
+        if (this.data.currentProcess)
+            this.data.currentProcess.destroy();
         this.data.currentProcess = null;
         this.data.x11Manager.setWaylandClient(null);
         if (this.data.launchDesktopId) {
             GLib.source_remove(this.data.launchDesktopId);
             this.data.launchDesktopId = 0;
         }
-        if (this.data.isEnabled) {
-            this.data.launchDesktopId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, reloadTime, () => {
-                this.data.launchDesktopId = 0;
-                this.launchDesktop();
-                return false;
-            });
-        }
+        this.data.launchDesktopId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, reloadTime, () => {
+            this.data.launchDesktopId = 0;
+            this.launchDesktop();
+            return false;
+        });
     }
 
     /**
@@ -348,9 +345,9 @@ export default class DINGspace extends Extension {
      * debug it.
      */
     launchDesktop() {
-        const generation = this.data.launchGeneration;
+        const cancellable = this.data.launchCancellable;
         this.data.desktopEntryRegistration.ready().then(() => {
-            if (this.data.isEnabled && generation === this.data.launchGeneration)
+            if (!cancellable.is_cancelled())
                 this._launchDesktopProcess();
         });
     }
@@ -366,37 +363,21 @@ export default class DINGspace extends Extension {
         argv.push('-P');
         argv.push(GLib.build_filenamev([this.path, 'app']));
 
-        this.data.currentProcess = new LaunchSubprocess(0, 'DINGspace');
+        const launchTime = GLib.get_monotonic_time();
+        const process = new LaunchSubprocess(0, 'DINGspace', () => {
+            if (this.data.currentProcess !== process)
+                return;
+            this.data.currentProcess = null;
+            const delta = GLib.get_monotonic_time() - launchTime;
+            this.doRelaunch(delta < 1000000 ? 1000 : 1);
+        });
+        this.data.currentProcess = process;
         this.data.currentProcess.set_cwd(GLib.get_home_dir());
         if (this.data.currentProcess.spawnv(argv) === null) {
             this.doRelaunch(1000);
             return;
         }
         this.data.x11Manager.setWaylandClient(this.data.currentProcess);
-        this.data.launchTime = GLib.get_monotonic_time();
-
-        /*
-        * If the desktop process dies, wait 100ms and relaunch it, unless the exit status is different than
-        * zero, in which case it will wait one second. This is done this way to avoid relaunching the desktop
-        * too fast if it has a bug that makes it fail continuously, avoiding filling the journal too fast.
-        */
-        this.data.currentProcess.subprocess.wait_async(null, (obj, res) => {
-            const delta = GLib.get_monotonic_time() - this.data.launchTime;
-            // if the process just died after having run for at least one second, reload it ASAP
-            var reloadTime = 1;
-            if (delta < 1000000) {
-                // but if the process is dying over and over again, ensure that it isn't respawn faster than once per second
-                reloadTime = 1000;
-            }
-            obj.wait_finish(res);
-            if (!this.data.currentProcess || obj !== this.data.currentProcess.subprocess)
-                return;
-
-            if (obj.get_if_exited())
-                obj.get_exit_status();
-
-            this.doRelaunch(reloadTime);
-        });
     }
 }
 
@@ -410,12 +391,12 @@ export default class DINGspace extends Extension {
  * @param {string} process_id An string id for the debug output
  */
 class LaunchSubprocess {
-    constructor(flags, processId) {
+    constructor(flags, processId, onExit) {
         this._process_id = processId;
+        this._onExit = onExit;
         this.cancellable = new Gio.Cancellable();
         this._launcher = new Gio.SubprocessLauncher({flags: flags | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE});
         this.subprocess = null;
-        this.process_running = false;
         this._launch_timer = 0;
         this._waiting_for_windows = 0;
     }
@@ -439,13 +420,22 @@ class LaunchSubprocess {
                  */
             this._dataInputStream = Gio.DataInputStream.new(this.subprocess.get_stdout_pipe());
             this.read_output();
-            this.subprocess.wait_async(this.cancellable, () => {
-                this.process_running = false;
-                this._dataInputStream = null;
-                this.cancellable = null;
-                this.cancel_timer();
+            const cancellable = this.cancellable;
+            this.subprocess.wait_async(cancellable, (process, result) => {
+                try {
+                    process.wait_finish(result);
+                } catch (error) {
+                    if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                        console.error(error, 'DINGspace: waiting for desktop process');
+                    return;
+                }
+                if (cancellable.is_cancelled())
+                    return;
+                const onExit = this._onExit;
+                this.subprocess = null;
+                this.destroy();
+                onExit();
             });
-            this.process_running = true;
             if (Main.layoutManager.monitors.length !== 0) {
                 // This ensures that, if the DING window isn't detected in three seconds
                 // after launch, the desktop will be killed and, thus, relaunched again.
@@ -474,20 +464,56 @@ class LaunchSubprocess {
         this._launcher.set_cwd(cwd);
     }
 
+    destroy() {
+        this.cancel_timer();
+        this._onExit = null;
+        if (this.cancellable) {
+            this.cancellable.cancel();
+            this.cancellable = null;
+        }
+        if (this._launcher) {
+            this._launcher.close();
+            this._launcher = null;
+        }
+        if (this.subprocess) {
+            this.subprocess.send_signal(15);
+            this.subprocess = null;
+        }
+        this._waylandClient = null;
+        // The cancelled read finishes and closes its own captured stream.
+        this._dataInputStream = null;
+    }
+
     read_output() {
         if (!this._dataInputStream)
             return;
 
-        this._dataInputStream.read_line_async(GLib.PRIORITY_DEFAULT, this.cancellable, (object, res) => {
+        const stream = this._dataInputStream;
+        const cancellable = this.cancellable;
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (object, res) => {
             try {
-                const [output, length] = object.read_line_finish_utf8(res);
-                if (length)
+                const [output] = object.read_line_finish_utf8(res);
+                if (cancellable.is_cancelled()) {
+                    stream.close(null);
+                    return;
+                }
+                if (output === null) {
+                    stream.close(null);
+                    if (this._dataInputStream === stream)
+                        this._dataInputStream = null;
+                    return;
+                }
+                if (output.length)
                     print(`${this._process_id}: ${output}`);
             } catch (e) {
-                if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                stream.close(null);
+                if (cancellable.is_cancelled())
                     return;
-
-                console.error(e, `${this._process_id}_Error`);
+                if (this._dataInputStream === stream)
+                    this._dataInputStream = null;
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    console.error(e, `${this._process_id}_Error`);
+                return;
             }
 
             this.read_output();
@@ -500,7 +526,7 @@ class LaunchSubprocess {
      * @param {MetaWindow} window The window to check.
      */
     query_window_belongs_to(window) {
-        if (!this.process_running)
+        if (!this.subprocess)
             return false;
 
         try {
