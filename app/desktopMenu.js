@@ -229,7 +229,7 @@ export var DesktopMenu = class extends MenuHelper.MenuHelper {
         this._newMenuElement(_('Change Background…'), 'change-background', section);
 
         section = this._newSection(menuContainer);
-        this._newMenuElement(_('DINGspace Settings'), 'show-settings', section);
+        this._newMenuElement(_('Desktop Settings'), 'show-settings', section);
         this._newMenuElement(_('Display Settings'), 'display-settings', section);
 
         return menuContainer;

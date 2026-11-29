@@ -61,7 +61,7 @@ For installation from this repository, follow the [source installation instructi
 
 ## Preferences
 
-Right-click Desktop and choose **DINGspace Settings**, or open DINGspace's preferences in
+Right-click Desktop and choose **Desktop Settings**, or open DINGspace's preferences in
 GNOME Extensions. The settings window has two columns: desktop and workspace options on
 the left, and desktop icons and Files options on the right.
 

@@ -87,7 +87,7 @@ export function showPreferences() {
     prefsWindow.connect('close-request', () => {
         prefsWindow = null;
     });
-    prefsWindow.set_title(_('DINGspace Settings'));
+    prefsWindow.set_title(_('Desktop Settings'));
     DesktopIconsUtil.windowHidePagerTaskbarModal(prefsWindow, true);
     const frame = PrefsWindow.preferencesFrame(desktopSettings, nautilusSettings, gtkSettings);
     const scroll = new Gtk.ScrolledWindow({

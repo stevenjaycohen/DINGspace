@@ -2431,7 +2431,7 @@ async function preferencesFixture(discover = async () => ({codePath: '/installed
 test('GNOME preferences loads the shared two-column settings without a desktop process', async () => {
     const f = await preferencesFixture();
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(f.window.title, 'DINGspace Settings');
+    assert.equal(f.window.title, 'Desktop Settings');
     assert.equal(f.frames.length, 1);
     assert.equal(f.frames[0][0], f.desktopSettings);
     assert.equal(f.frames[0][1].schema, 'files-settings');

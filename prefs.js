@@ -29,12 +29,12 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 export default class DINGspacePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
-        window.set_title('DINGspace Settings');
+        window.set_title('Desktop Settings');
         window.set_default_size(980, 760);
         const page = new Adw.PreferencesPage();
         const group = new Adw.PreferencesGroup();
         const content = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 12});
-        const status = new Gtk.Label({label: 'Loading DINGspace Settings…', wrap: true, xalign: 0});
+        const status = new Gtk.Label({label: 'Loading Desktop Settings…', wrap: true, xalign: 0});
         content.append(status);
         group.add(content);
         page.add(group);
@@ -64,7 +64,7 @@ export default class DINGspacePreferences extends ExtensionPreferences {
             content.append(frame);
         }).catch(error => {
             if (!cancellable.is_cancelled())
-                status.set_label(`DINGspace Settings could not be opened.\n\n${error.message}`);
+                status.set_label(`Desktop Settings could not be opened.\n\n${error.message}`);
         });
     }
 }

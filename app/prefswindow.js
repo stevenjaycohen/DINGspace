@@ -88,9 +88,9 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
         max_width_chars: 60,
         css_classes: ['dim-label'],
     }));
+    workspaces.add(buildSwitcher(desktopSettings, 'open-files-on-desktop', _('Open Files on Desktop')));
     workspaces.add(buildSwitcher(desktopSettings, 'hide-desktop-from-dock', _('Hide Desktop from the dock')));
     workspaces.add(buildDesktopFadeSlider(desktopSettings));
-    workspaces.add(buildSwitcher(desktopSettings, 'open-files-on-desktop', _('Open Files on Desktop')));
     workspaces.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
     workspaces.add(buildSwitcher(desktopSettings, 'keep-files-on-workspace', _('Keep Files on its current workspace')));
     workspaces.add(buildSwitcher(desktopSettings, 'overview-on-empty-workspace', _('Show Overview on empty workspaces')));
