@@ -74,7 +74,8 @@ async function fixture(activeIndex = 1) {
         wm: {keepWorkspaceAlive: (workspace, duration) => held.push({workspace, duration})},
     };
     const context = vm.createContext({
-        console, print: console.log, global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup,
+        console, print: console.log, TextDecoder, TextEncoder,
+        global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup,
             get_window_actors: () => [...actors], get_current_time: () => 123},
         setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
         clearTimeout: id => GLib.source_remove(id),
@@ -84,7 +85,11 @@ async function fixture(activeIndex = 1) {
         const module = new vm.SourceTextModule(readFileSync(resolve(__dirname, '..', path), 'utf8') + extraExports, {context});
         await module.link(specifier => {
             const exports = mocks[specifier] || (specifier === './overviewBackground.js'
-                ? {OverviewBackground: class {}} : {default: {}});
+                ? {OverviewBackground: class {}} : specifier === './backendProtocol.js'
+                    ? {BACKEND_INTERFACE_VERSION: 1, BACKEND_INCOMPATIBLE_EXIT_STATUS: 78,
+                        BACKEND_APPLICATION_ID: 'com.stevenjaycohen.dingspace'}
+                    : specifier === './desktopApplication.js'
+                        ? {findDesktopApplication: async () => ({argv: ['desktop']})} : {default: {}});
             return new vm.SyntheticModule(Object.keys(exports), function () {
                 for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
             }, {context});
@@ -1061,6 +1066,9 @@ test('system-bell preference toggles immediately and waits for the standalone re
 
 async function startupFixture(on) {
     const f = await fixture(1);
+    let discover = async () => ({argv: ['desktop']});
+    const notifications = [];
+    f.Main.notifyError = (...args) => notifications.push(args);
     let activations = 0;
     f.workspaces[0].activate = () => { activations++; f.manager.active = f.workspaces[0]; };
     f.Main.overview.hide = () => { f.Main.overview.visible = false; };
@@ -1072,7 +1080,7 @@ async function startupFixture(on) {
         './visibleArea.js': {VisibleArea: class {}},
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}, FilesWorkspaceBehavior: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
-        './desktopEntryRegistration.js': {DesktopEntryRegistration: class {}},
+        './desktopApplication.js': {findDesktopApplication: token => discover(token)},
         './desktopDock.js': {DesktopDock: class {}},
     });
     const extension = new Extension({});
@@ -1081,14 +1089,14 @@ async function startupFixture(on) {
     extension.data.settings = {get_boolean: key => {
         assert.equal(key, 'start-on-desktop'); return on;
     }};
-    return {...f, extension, activations: () => activations};
+    return {...f, extension, notifications, setDiscovery(fn) { discover = fn; }, activations: () => activations};
 }
 
-test('desktop launch waits for application registration to finish', async () => {
-    const {extension} = await startupFixture(true);
+test('desktop launch waits for application discovery to finish', async () => {
+    const {extension, setDiscovery} = await startupFixture(true);
     let finish;
     const pending = new Promise(resolve => { finish = resolve; });
-    extension.data.desktopEntryRegistration = {ready: () => pending};
+    setDiscovery(() => pending);
     let launches = 0;
     extension._launchDesktopProcess = () => launches++;
     extension.launchDesktop();
@@ -1099,15 +1107,12 @@ test('desktop launch waits for application registration to finish', async () => 
     assert.equal(launches, 1);
 });
 
-test('disable while registration is pending prevents a late desktop launch', async () => {
-    const {extension} = await startupFixture(true);
+test('disable while application discovery is pending prevents a late desktop launch', async () => {
+    const {extension, setDiscovery} = await startupFixture(true);
     let finish;
     const pending = new Promise(resolve => { finish = resolve; });
-    let disabled = 0;
-    extension.data.desktopEntryRegistration = {
-        ready: () => pending,
-        disable() { disabled++; return pending; },
-    };
+    setDiscovery(() => pending);
+    const cancellable = extension.data.launchCancellable;
     extension.data.x11Manager = {disable() {}};
     extension.data.visibleArea = {disable() {}};
     extension.killCurrentProcess = () => {};
@@ -1115,7 +1120,7 @@ test('disable while registration is pending prevents a late desktop launch', asy
     extension._launchDesktopProcess = () => launches++;
     extension.launchDesktop();
     extension.disable();
-    assert.equal(disabled, 1);
+    assert.equal(cancellable.is_cancelled(), true);
     finish();
     await pending;
     assert.equal(launches, 0);
@@ -1688,11 +1693,11 @@ test('wallpaper CSS updates for light/dark and background changes, and disconnec
 module.exports = {fixture};
 
 
-test('re-enable cannot revive a launch awaiting the previous registration', async () => {
-    const {extension} = await startupFixture(true);
+test('re-enable cannot revive a launch awaiting the previous application discovery', async () => {
+    const {extension, setDiscovery} = await startupFixture(true);
     let finish;
     const pending = new Promise(resolve => { finish = resolve; });
-    extension.data.desktopEntryRegistration = {ready: () => pending};
+    setDiscovery(() => pending);
     let launches = 0;
     extension._launchDesktopProcess = () => launches++;
     extension.launchDesktop();
@@ -1704,12 +1709,15 @@ test('re-enable cannot revive a launch awaiting the previous registration', asyn
     assert.equal(launches, 1, 'only the new enable cycle may launch');
 });
 
-async function subprocessFixture() {
+async function subprocessFixture(exitStatus = 0) {
     const f = await fixture();
+    const notifications = [];
+    f.Main.notifyError = (...args) => notifications.push(args);
     const reads = [];
     let wait;
     let closes = 0;
     let exits = 0;
+    let spawnError = null;
     const signals = [];
     const cancelled = () => Object.assign(new Error('cancelled'), {matches: () => true});
     const stream = {
@@ -1724,11 +1732,13 @@ async function subprocessFixture() {
         get_stdout_pipe: () => stream,
         wait_async(cancellable, callback) { wait = {cancellable, callback}; },
         wait_finish(result) { if (result.error) throw result.error; return true; },
+        get_if_exited: () => true,
+        get_exit_status: () => exitStatus,
         send_signal: signal => signals.push(signal),
         force_exit: () => signals.push('force'),
     };
     f.Main.layoutManager.monitors = [{}];
-    const {LaunchSubprocess} = await f.load('extension.js', {
+    const {LaunchSubprocess, default: ExtensionClass} = await f.load('extension.js', {
         'gi://Gio': {default: {
             Cancellable, IOErrorEnum: {CANCELLED: 1},
             SubprocessFlags: {STDOUT_PIPE: 1, STDERR_MERGE: 2},
@@ -1736,9 +1746,10 @@ async function subprocessFixture() {
             DataInputStream: {new: () => stream},
         }},
         'gi://GLib': {default: f.GLib},
-        'gi://Meta': {default: {WaylandClient: {new_subprocess: () => ({
-            get_subprocess: () => process, owns_window: () => true,
-        })}}},
+        'gi://Meta': {default: {WaylandClient: {new_subprocess: () => {
+            if (spawnError) throw spawnError;
+            return {get_subprocess: () => process, owns_window: () => true};
+        }}}},
         'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
         'resource:///org/gnome/shell/ui/main.js': f.Main,
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
@@ -1747,7 +1758,8 @@ async function subprocessFixture() {
     }, '\nexport {LaunchSubprocess};\n');
     const wrapper = new LaunchSubprocess(0, 'test', () => exits++);
     wrapper.spawnv(['desktop']);
-    return {...f, wrapper, process, stream, reads, signals,
+    return {...f, wrapper, process, stream, reads, signals, ExtensionClass, notifications,
+        setSpawnError(error) { spawnError = error; },
         closes: () => closes, exits: () => exits,
         completeRead(line) {
             const read = reads.shift();
@@ -2096,4 +2108,148 @@ test('manager clears visible and stacked references before destroying each icon 
     manager._allFileList = [visible, hidden];
     manager._removeAllFilesFromGrids();
     assert.deepEqual(destroyed, ['visible', 'stacked']);
+});
+
+
+async function applicationDiscoveryFixture(installations = {}) {
+    const f = await fixture();
+    const operations = [];
+    const ioError = code => Object.assign(new Error(code), {matches: (_domain, match) => match === code});
+    const manifest = {interface_version: 1, application_id: 'com.stevenjaycohen.dingspace', entry_point: 'app/ding.js'};
+    const Gio = {
+        FileType: {REGULAR: 1}, FileQueryInfoFlags: {NONE: 0}, IOErrorEnum: {NOT_FOUND: 1, CANCELLED: 2},
+        File: {new_for_path(path) {
+            const root = path.replace(/\/(backend\.json|app\/ding\.js)$/, '');
+            const data = installations[root];
+            return {
+                get_path: () => path,
+                load_contents_async(token, callback) {
+                    operations.push({path, token});
+                    queueMicrotask(() => callback(this, {token}));
+                },
+                load_contents_finish({token}) {
+                    if (token.is_cancelled()) throw ioError(2);
+                    if (!data) throw ioError(1);
+                    const contents = data.raw ?? JSON.stringify({...manifest, ...data.manifest});
+                    return [true, new TextEncoder().encode(contents)];
+                },
+                query_info_async(_attributes, _flags, _priority, token, callback) {
+                    operations.push({path, token});
+                    queueMicrotask(() => callback(this, {token}));
+                },
+                query_info_finish({token}) {
+                    if (token.is_cancelled()) throw ioError(2);
+                    if (data.missingExecutable) throw ioError(1);
+                    return {get_file_type: () => 1, get_attribute_boolean: () => data.executable !== false};
+                },
+            };
+        }},
+    };
+    const {findDesktopApplication} = await f.load('desktopApplication.js', {
+        'gi://Gio': {default: Gio},
+        'gi://GLib': {default: {PRIORITY_DEFAULT: 0, build_filenamev: parts => parts.join('/'),
+            get_user_data_dir: () => '/user/share', get_system_data_dirs: () => ['/system/share']}},
+    });
+    return {...f, findDesktopApplication, operations};
+}
+
+test('application discovery prefers the independently installed user app and passes the interface version', async () => {
+    const f = await applicationDiscoveryFixture({'/user/share/dingspace': {}, '/system/share/dingspace': {}});
+    const token = new Cancellable();
+    const application = await f.findDesktopApplication(token);
+    assert.equal(application.codePath, '/user/share/dingspace/app');
+    assert.deepEqual([...application.argv], ['/user/share/dingspace/app/ding.js', '-E', '-P',
+        '/user/share/dingspace/app', '--extension-interface', '1']);
+    assert.equal(f.operations.length, 2);
+    assert.ok(f.operations.every(operation => operation.token === token));
+});
+
+test('application discovery falls back to an installed system app when no user manifest exists', async () => {
+    const f = await applicationDiscoveryFixture({'/system/share/dingspace': {}});
+    const application = await f.findDesktopApplication(new Cancellable());
+    assert.equal(application.codePath, '/system/share/dingspace/app');
+});
+
+test('incompatible or unsafe manifests stop discovery instead of selecting another installation', async () => {
+    for (const change of [{interface_version: 2}, {entry_point: '../../other.js'}, {application_id: 'other.app'}]) {
+        const f = await applicationDiscoveryFixture({
+            '/user/share/dingspace': {manifest: change}, '/system/share/dingspace': {},
+        });
+        await assert.rejects(f.findDesktopApplication(new Cancellable()), /incompatible/);
+        assert.equal(f.operations.length, 1, 'do not query an executable or silently fall back');
+    }
+});
+
+test('missing, malformed, incomplete and non-executable applications produce installation guidance', async () => {
+    for (const [installations, message] of [
+        [{}, /Install the separate DINGspace desktop application/],
+        [{'/user/share/dingspace': {raw: '{invalid'}}, /Reinstall/],
+        [{'/user/share/dingspace': {missingExecutable: true}}, /Reinstall/],
+        [{'/user/share/dingspace': {executable: false}}, /Reinstall/],
+    ]) {
+        const f = await applicationDiscoveryFixture(installations);
+        await assert.rejects(f.findDesktopApplication(new Cancellable()), message);
+    }
+});
+
+test('dependency failure notifies once without launching or scheduling a restart', async () => {
+    const f = await startupFixture(true);
+    let launches = 0;
+    f.extension._launchDesktopProcess = () => launches++;
+    f.setDiscovery(async () => { throw new Error('Install the desktop application'); });
+    f.extension.launchDesktop();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(launches, 0);
+    assert.equal(f.notifications.length, 1);
+    assert.match(f.notifications[0][1], /Install/);
+    assert.equal(f.timers.size, 0);
+});
+
+test('cancelled dependency discovery cannot show a late notification after disable', async () => {
+    const f = await startupFixture(true);
+    let reject;
+    f.setDiscovery(() => new Promise((_resolve, fail) => { reject = fail; }));
+    f.extension.launchDesktop();
+    f.extension.data.launchCancellable.cancel();
+    reject(new Error('late failure'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.notifications.length, 0);
+});
+
+test('Wayland launch retains authenticated ownership and stops on interface/interpreter failures', async () => {
+    for (const status of [78, 126, 127, 1]) {
+        const f = await subprocessFixture(status);
+        f.wrapper.destroy();
+        f.GLib.get_monotonic_time = () => 1000000;
+        f.GLib.get_home_dir = () => '/home/test';
+        const extension = new f.ExtensionClass({});
+        let client;
+        extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient(value) { client = value; }};
+        extension._launchDesktopProcess({argv: ['/installed/app/ding.js', '-E']});
+        if (status !== 1)
+            assert.ok(client.query_window_belongs_to({}), 'ownership uses the launched Meta.WaylandClient');
+        f.completeWait();
+        assert.equal(client, null);
+        assert.equal(extension.data.currentProcess, null);
+        assert.equal(f.timers.size, 0, 'incompatibility must not start a restart loop');
+        assert.equal(f.notifications.length, 1);
+        while (f.reads.length) f.completeRead(null);
+    }
+});
+
+
+test('a spawn failure releases the launcher and reports the dependency instead of retrying', async () => {
+    const f = await subprocessFixture();
+    f.wrapper.destroy();
+    f.GLib.get_monotonic_time = () => 1000000;
+    f.GLib.get_home_dir = () => '/home/test';
+    f.setSpawnError(new Error('invalid executable'));
+    const extension = new f.ExtensionClass({});
+    extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient() {}};
+    extension._launchDesktopProcess({argv: ['/broken/app/ding.js', '-E']});
+    assert.equal(extension.data.currentProcess, null);
+    assert.equal(f.notifications.length, 1);
+    assert.equal(f.timers.size, 0);
+    f.completeWait();
+    while (f.reads.length) f.completeRead(null);
 });

@@ -11,10 +11,13 @@ extension_uuid = sys.argv[1]
 extension_name = sys.argv[2]
 extension_schemadir = os.path.join(prefix, 'share', 'gnome-shell', 'extensions',
                                  extension_uuid, 'schemas')
-subprocess.run(['glib-compile-schemas', extension_schemadir], check=True)
+application_schemadir = os.path.join(prefix, 'share', 'dingspace', 'schemas')
+for directory in (extension_schemadir, application_schemadir):
+    if os.path.isdir(directory):
+        subprocess.run(['glib-compile-schemas', directory], check=True)
 
 
-if (extension_uuid != 'dingspace@stevenjaycohen.com') or (extension_name != 'DINGspace'):
+if os.path.isdir(extension_schemadir) and ((extension_uuid != 'dingspace@stevenjaycohen.com') or (extension_name != 'DINGspace')):
     metadata_path = os.path.join(prefix, 'share/gnome-shell/extensions', extension_uuid, 'metadata.json')
     with open(metadata_path, "r") as metadata_file:
         metadata_contents = metadata_file.read()
@@ -26,7 +29,8 @@ if (extension_uuid != 'dingspace@stevenjaycohen.com') or (extension_name != 'DIN
 # Packaging tools define DESTDIR and this isn't needed for them
 if 'DESTDIR' not in os.environ:
     print('Compiling GSettings schemas...')
-    subprocess.call(['glib-compile-schemas', schemadir])
-    if prefix.startswith('/usr'):
+    if os.path.isdir(schemadir):
+        subprocess.run(['glib-compile-schemas', schemadir], check=True)
+    if os.path.isdir(application_schemadir) and prefix.startswith('/usr'):
         print('Reloading apparmor rules...')
         subprocess.call(['systemctl', 'reload', 'apparmor'])

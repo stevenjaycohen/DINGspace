@@ -30,7 +30,8 @@ import * as EmulateX11 from './emulateX11WindowType.js';
 import * as VisibleArea from './visibleArea.js';
 import {WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
-import {DesktopEntryRegistration} from './desktopEntryRegistration.js';
+import {findDesktopApplication} from './desktopApplication.js';
+import {BACKEND_INCOMPATIBLE_EXIT_STATUS} from './backendProtocol.js';
 
 export default class DINGspace extends Extension {
     constructor(metadata) {
@@ -39,7 +40,6 @@ export default class DINGspace extends Extension {
         this.data = {};
         this.data.launchDesktopId = 0;
         this.data.currentProcess = null;
-        this.data.desktopEntryRegistration = null;
         this.data.launchCancellable = null;
 
         /* The constructor of the EmulateX11 class only initializes some
@@ -84,7 +84,6 @@ export default class DINGspace extends Extension {
         this.data.launchCancellable.cancel();
         this.data.launchCancellable = null;
         this.killCurrentProcess();
-        this.data.desktopEntryRegistration?.disable();
         this.data.x11Manager.disable();
         this.data.visibleArea.disable();
 
@@ -147,12 +146,6 @@ export default class DINGspace extends Extension {
             Main.layoutManager.disconnect(this.data.startupPreparedId);
             this.data.startupPreparedId = null;
         }
-
-        // The EGO ZIP only installs into the extension directory. Register the
-        // application's .desktop identity before launching the GTK process.
-        if (!this.data.desktopEntryRegistration)
-            this.data.desktopEntryRegistration = new DesktopEntryRegistration(this.path);
-        this.data.desktopEntryRegistration.enable(this.data.launchCancellable);
 
         this.data.x11Manager.enable();
         this.data.settings = this.getSettings('org.gnome.shell.extensions.dingspace');
@@ -346,35 +339,43 @@ export default class DINGspace extends Extension {
      */
     launchDesktop() {
         const cancellable = this.data.launchCancellable;
-        this.data.desktopEntryRegistration.ready().then(() => {
+        findDesktopApplication(cancellable).then(application => {
             if (!cancellable.is_cancelled())
-                this._launchDesktopProcess();
+                this._launchDesktopProcess(application);
+        }).catch(error => {
+            if (!cancellable.is_cancelled())
+                Main.notifyError('DINGspace desktop application unavailable', error.message);
         });
     }
 
-    _launchDesktopProcess() {
+    _launchDesktopProcess(application) {
         console.log('DINGspace: launching desktop process');
         this.data.x11Manager.holdDesktopWorkspace();
-        const argv = [];
-        argv.push(GLib.build_filenamev([this.path, 'app', 'ding.js']));
-        // Specify that it must work as true desktop
-        argv.push('-E');
-        // The path. Allows the program to find translations, settings and modules.
-        argv.push('-P');
-        argv.push(GLib.build_filenamev([this.path, 'app']));
+        const {argv} = application;
 
         const launchTime = GLib.get_monotonic_time();
-        const process = new LaunchSubprocess(0, 'DINGspace', () => {
+        const process = new LaunchSubprocess(0, 'DINGspace', (status, ready) => {
             if (this.data.currentProcess !== process)
                 return;
             this.data.currentProcess = null;
+            if ([BACKEND_INCOMPATIBLE_EXIT_STATUS, 126, 127].includes(status) ||
+                (!ready && status !== null && status !== 0)) {
+                this.data.x11Manager.setWaylandClient(null);
+                Main.notifyError('DINGspace desktop application needs attention',
+                    'Reinstall a compatible DINGspace desktop application and its runtime dependencies, then turn DINGspace off and on.');
+                return;
+            }
             const delta = GLib.get_monotonic_time() - launchTime;
             this.doRelaunch(delta < 1000000 ? 1000 : 1);
         });
         this.data.currentProcess = process;
         this.data.currentProcess.set_cwd(GLib.get_home_dir());
         if (this.data.currentProcess.spawnv(argv) === null) {
-            this.doRelaunch(1000);
+            process.destroy();
+            this.data.currentProcess = null;
+            this.data.x11Manager.setWaylandClient(null);
+            Main.notifyError('DINGspace desktop application could not start',
+                'Check the desktop application installation and runtime dependencies, then turn DINGspace off and on.');
             return;
         }
         this.data.x11Manager.setWaylandClient(this.data.currentProcess);
@@ -432,9 +433,11 @@ class LaunchSubprocess {
                 if (cancellable.is_cancelled())
                     return;
                 const onExit = this._onExit;
+                const status = process.get_if_exited() ? process.get_exit_status() : null;
+                const ready = this._waiting_for_windows === 0;
                 this.subprocess = null;
                 this.destroy();
-                onExit();
+                onExit(status, ready);
             });
             if (Main.layoutManager.monitors.length !== 0) {
                 // This ensures that, if the DING window isn't detected in three seconds

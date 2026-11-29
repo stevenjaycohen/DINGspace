@@ -24,10 +24,13 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Adw from 'gi://Adw?version=1';
+import System from 'system';
+import {BACKEND_INTERFACE_VERSION, BACKEND_INCOMPATIBLE_EXIT_STATUS} from '../backendProtocol.js';
 
 let desktops = [];
 let lastCommand = null;
-let codePath = '.';
+let codePath = Gio.File.new_for_uri(import.meta.url).get_parent().get_path();
+let extensionInterface = null;
 let errorFound = false;
 let asDesktop = false;
 let primaryIndex = 0;
@@ -45,6 +48,7 @@ function printUsage() {
     print('  -h                      : show this help');
     print('  -E                      : run as desktop (with transparent window, reading data from the extension...)');
     print('  -P code path            : set the path where the code is stored');
+    print('  --extension-interface N : required interface version when launched by the extension');
     print('  -M index                : index of the primary monitor');
     print('  -D x:y:w:h:z:t:b:l:r:i  : monitor data');
     print('      x: X coordinate');
@@ -81,6 +85,7 @@ function parseCommandLine(argv) {
             case '-P': // Code path
             case '-D': // Desktop definition: X:Y:WIDTH:HEIGHT:ZOOM:MARGINTOP:MARGINBOTTOM:MARGINLEFT:MARGINRIGHT:MONITORINDEX
             case '-M': // Primary monitor
+            case '--extension-interface':
                 lastCommand = arg;
                 break;
             default:
@@ -94,6 +99,9 @@ function parseCommandLine(argv) {
             break;
 
         switch (lastCommand) {
+        case '--extension-interface':
+            extensionInterface = /^\d+$/.test(arg) ? Number(arg) : null;
+            break;
         case '-P':
             codePath = arg;
             break;
@@ -176,6 +184,10 @@ function parseCommandLine(argv) {
 }
 
 parseCommandLine(ARGV);
+if (asDesktop && extensionInterface !== BACKEND_INTERFACE_VERSION) {
+    printerr(`DINGspace requires extension interface ${BACKEND_INTERFACE_VERSION}. Update the application and extension together.`);
+    System.exit(BACKEND_INCOMPATIBLE_EXIT_STATUS);
+}
 GLib.set_application_name('Desktop');
 
 // this allows to import files from the current folder
@@ -213,6 +225,8 @@ const dingApp = new Adw.Application({
     application_id: asDesktop ? 'com.stevenjaycohen.dingspace' : 'com.stevenjaycohen.dingspace.test',
     flags: Gio.ApplicationFlags.HANDLES_COMMAND_LINE | Gio.ApplicationFlags.REPLACE,
 });
+dingApp.add_action(Gio.SimpleAction.new_stateful('backendInterfaceVersion', null,
+    new GLib.Variant('u', BACKEND_INTERFACE_VERSION)));
 
 dingApp.connect('startup', () => {
     Prefs.init(codePath);

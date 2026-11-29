@@ -1,0 +1,5 @@
+{
+    "interface_version": 1,
+    "application_id": "com.stevenjaycohen.dingspace",
+    "entry_point": "app/ding.js"
+}

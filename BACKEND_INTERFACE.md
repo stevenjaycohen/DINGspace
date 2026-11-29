@@ -1,0 +1,87 @@
+# DINGspace desktop application interface
+
+DINGspace has two independently installable components in this repository:
+
+- The GNOME Shell extension manages workspaces and Shell integration.
+- The GTK application manages desktop surfaces, icons, settings, and file operations.
+
+The extension package does not contain the GTK application. No packages are installed
+automatically. Install the application before enabling the extension.
+
+## Install the application from source
+
+With the project's existing build tools and GTK application runtime dependencies installed:
+
+```bash
+meson setup .build-app --prefix="$HOME/.local" -Dinstall_extension=false -Dinstall_app=true
+meson compile -C .build-app
+meson install -C .build-app
+```
+
+To build only the extension, use a different build directory and
+`-Dinstall_extension=true -Dinstall_app=false`. The default build installs both components.
+The application requires GJS and the GI libraries imported by `app/ding.js` and its
+modules; moving it out of the extension does not remove those runtime dependencies.
+
+## Discovery and compatibility
+
+The application installs `dingspace/backend.json` below its XDG data directory, alongside
+`backendProtocol.js`, `app/`, local schemas, and translations. Its `.desktop` identity is
+installed in the prefix's `share/applications` directory. The extension searches the user
+data directory, then the system XDG data directories, in their normal order. A custom
+prefix must be included in the session's `XDG_DATA_DIRS`.
+
+Interface version **1** requires this manifest:
+
+```json
+{
+  "interface_version": 1,
+  "application_id": "com.stevenjaycohen.dingspace",
+  "entry_point": "app/ding.js"
+}
+```
+
+The extension checks the manifest and executable before spawning anything. A broken or
+incompatible higher-priority installation produces an error instead of silently selecting
+another installation. Missing and incompatible applications produce a Shell notification;
+they do not start a retry loop. Install or repair the application, then disable and enable
+DINGspace to retry.
+
+The launch arguments are:
+
+```text
+<data-root>/dingspace/app/ding.js -E -P <data-root>/dingspace/app --extension-interface 1
+```
+
+The backend checks `--extension-interface` before starting GTK windows. A mismatch exits
+with status **78**, which the extension reports without respawning. Interpreter/executable
+failures (126/127) also stop automatic relaunch, as does a nonzero exit before the backend
+has acknowledged startup or produced its first owned surface. This covers missing runtime
+libraries without repeated launches. Ordinary crashes after successful startup retain the
+existing restart behavior. Interface changes must update both `backendProtocol.js` and `backend.json`.
+
+## Wayland and D-Bus
+
+The Shell extension still spawns the application directly through
+`Meta.WaylandClient.new_subprocess()`. It retains that exact client for `owns_window()`;
+window titles or application IDs alone never establish ownership. The application must
+remain in that subprocess and use its inherited Wayland connection. Do not replace this
+launch with D-Bus activation, a background service, or a detached launcher.
+
+The application retains ID `com.stevenjaycohen.dingspace` and its normal GApplication
+action path `/com/stevenjaycohen/dingspace`. It advertises the interface as the unsigned
+integer state of the `backendInterfaceVersion` action. Existing application actions,
+including `changeDesktopIconSettings`, keep their names.
+
+The extension retains bus name `com.stevenjaycohen.dingspace.extension` and exports its
+action group at `/com/stevenjaycohen/dingspace/extension/control`:
+
+- `desktopGeometry`: existing monitor geometry array, including scale and work-area margins.
+- `desktopWorkspaceActive`: whether the first workspace is active.
+- `desktopOverviewActive`: whether Overview styling is active.
+- `disableTimer`: acknowledgement that Desktop has started.
+
+The first workspace, multi-monitor geometry, file metadata, icon coordinates, application
+identity, preferences, and file-operation interfaces remain unchanged by this separation.
+Disabling the extension cancels pending discovery and terminates its owned application;
+the installed application files remain available for the next enable.

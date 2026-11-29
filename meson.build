@@ -15,16 +15,24 @@ extension_uuid = get_option('extension_uuid')
 extension_name = get_option('extension_name')
 
 extensions_dir = join_paths(prefix, 'share', 'gnome-shell', 'extensions', extension_uuid)
+application_dir = join_paths(datadir, 'dingspace')
+install_extension = get_option('install_extension')
+install_app = get_option('install_app')
+assert(install_extension or install_app, 'Select at least one DINGspace component')
 
 # Shell uses the GApplication ID to display Desktop in the native app switcher.
+if install_app
 install_data('com.stevenjaycohen.dingspace.desktop',
   install_dir: join_paths(datadir, 'applications'))
-install_data('com.stevenjaycohen.dingspace.desktop',
-  install_dir: extensions_dir)
+install_data(['backend.json', 'backendProtocol.js', 'BACKEND_INTERFACE.md', 'COPYING'], install_dir: application_dir)
+endif
 
+if install_extension
 install_data([
     'emulateX11WindowType.js',
-    'desktopEntryRegistration.js',
+    'desktopApplication.js',
+    'backendProtocol.js',
+    'BACKEND_INTERFACE.md',
     'desktopDock.js',
     'desktopFade.js',
     'maximizeWorkspace.js',
@@ -38,18 +46,21 @@ install_data([
   ],
   install_dir: extensions_dir
 )
+endif
 
+if install_app
 subdir(
   'app'
 )
 subdir(
   'po'
 )
+endif
 subdir(
   'schemas'
 )
-subdir(
-  'apparmor'
-)
+if install_app
+  subdir('apparmor')
+endif
 
 meson.add_install_script('meson_post_install.py', extension_uuid, extension_name)

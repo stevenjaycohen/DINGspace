@@ -21,7 +21,6 @@ BUILD_DIR="${REPO_DIR}/builddir"
 UUID="dingspace@stevenjaycohen.com"
 LOCAL_PREFIX="${REPO_DIR}/${UUID}"
 EXTENSIONS_DIR="${LOCAL_PREFIX}/share/gnome-shell/extensions/${UUID}"
-SCHEMADIR="${LOCAL_PREFIX}/share/glib-2.0/schemas"
 
 # Check old builddir
 if [ -e "${BUILD_DIR}" ] || [ -e "${LOCAL_PREFIX}" ]; then
@@ -37,7 +36,7 @@ fi
 echo "# -------------------"
 echo "# Buiding with meson"
 echo "# -------------------"
-meson setup --prefix="${LOCAL_PREFIX}" --localedir=locale "${BUILD_DIR}" "${REPO_DIR}"
+meson setup --prefix="${LOCAL_PREFIX}" -Dinstall_app=false "${BUILD_DIR}" "${REPO_DIR}"
 ninja -C "${BUILD_DIR}" install
 
 # Create distribution ZIP file
@@ -45,13 +44,11 @@ echo -e "\\n# --------------------------"
 echo "# Create extension ZIP file"
 echo "# --------------------------"
 cd "${LOCAL_PREFIX}" || exit
-mkdir schemas
-cp "${SCHEMADIR}"/*.xml schemas/
 cp -r "${EXTENSIONS_DIR}"/* .
 # Keep upstream licensing and user documentation in the distributable archive.
-cp "${REPO_DIR}/COPYING" "${REPO_DIR}/README.md" "${REPO_DIR}/CONTRIBUTING.md" .
+cp "${REPO_DIR}/COPYING" "${REPO_DIR}/README.md" "${REPO_DIR}/CONTRIBUTING.md" "${REPO_DIR}/BACKEND_INTERFACE.md" .
 # Ship schema sources only; omit the compiled cache copied by the local installer.
-zip -qr "${UUID}.zip" ./*.js ./*.json ./*.desktop ./COPYING ./README.md ./CONTRIBUTING.md ./locale ./schemas/*.xml ./app
+zip -qr "${UUID}.zip" ./*.js ./*.json ./COPYING ./README.md ./CONTRIBUTING.md ./BACKEND_INTERFACE.md ./schemas/*.xml
 mv -f "${UUID}.zip" "${REPO_DIR}/"
 cd "${REPO_DIR}" || exit
 

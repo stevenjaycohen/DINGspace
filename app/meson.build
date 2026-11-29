@@ -5,12 +5,11 @@
 prefix = get_option('prefix')
 extension_uuid = get_option('extension_uuid')
 
-extensions_dir = join_paths(prefix, 'share', 'gnome-shell', 'extensions', extension_uuid, 'app')
+application_code_dir = join_paths(application_dir, 'app')
 
 install_data([
     'askRenamePopup.js',
     'autoAr.js',
-    'createThumbnail.js',
     'dbusInterfaces.js',
     'dbusUtils.js',
     'desktopGrid.js',
@@ -19,7 +18,6 @@ install_data([
     'desktopIconsUtil.js',
     'desktopManager.js',
     'desktopMenu.js',
-    'ding.js',
     'dndClipboardUtils.js',
     'enums.js',
     'fileItem.js',
@@ -42,6 +40,9 @@ install_data([
     'icons/hicolor/scalable/emblems/close-stack.svg',
     'icons/hicolor/scalable/emblems/open-stack.svg',
   ],
-  install_dir: extensions_dir,
+  install_dir: application_code_dir,
   preserve_path: true
 )
+
+install_data(['ding.js', 'createThumbnail.js'], install_dir: application_code_dir,
+  install_mode: 'rwxr-xr-x')
