@@ -1,12 +1,11 @@
 # Run shexli (the GNOME Shell extension static analyzer) on the built
 # extension package.
 #
-# The job builds ding@rastersoft.com.zip with meson and runs shexli on it,
+# The job builds deskspace@stevenjaycohen.com.zip with meson and runs shexli on it,
 # failing when new findings appear.
 #
-# The app/ modules are excluded because they are loaded through the legacy
-# imports.searchPath mechanism, which shexli's ESM reachability cannot follow,
-# and we do not monitor them here.
+# The app/ modules are excluded because they run in a separate GTK process;
+# Shell reachability analysis does not cover that process.
 #
 # See https://github.com/3v1n0/shexli-ci for the template and its variables.
 
@@ -27,7 +26,7 @@ shexli:
   stage: review
   extends: .shexli
   variables:
-    SHEXLI_PATH: 'ding@rastersoft.com.zip'
+    SHEXLI_PATH: 'deskspace@stevenjaycohen.com.zip'
     SHEXLI_EXCLUDE: |
       app/**
     SHEXLI_BUILD: |

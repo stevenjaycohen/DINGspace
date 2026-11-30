@@ -73,7 +73,11 @@ export var AskRenamePopup = class extends SignalManager.SignalManager {
         this.connectSignal(this._button, 'clicked', this._do_rename.bind(this));
         this.connectSignal(this._textArea, 'changed', this._validate.bind(this));
         this.connectSignal(this._textArea, 'activate', this._do_rename.bind(this));
-        this.connectSignal(this._popover, 'closed', this._cleanAll.bind(this));
+        this.connectSignal(this._popover, 'closed', () => {
+            // A redraw temporarily detaches the popover from its old icon.
+            if (this._fileItem)
+                this._cleanAll();
+        });
         this._extensionManager.showPopup();
         // this._textArea.set_can_default(true);
         this._popover.set_default_widget(this._textArea);
@@ -87,6 +91,8 @@ export var AskRenamePopup = class extends SignalManager.SignalManager {
 
     _cleanAll() {
         this.disconnectAllSignals();
+        if (this._popover.get_parent())
+            this._popover.unparent();
         this._extensionManager.hidePopup();
         this._closeCB();
     }
@@ -94,13 +100,15 @@ export var AskRenamePopup = class extends SignalManager.SignalManager {
     updateFileItem(fileItem) {
         this._fileItem = fileItem;
         if (fileItem) {
-            this._popover.set_relative_to(this._fileItem._iconContainer);
-            this._popover.modal = true;
+            this._popover.set_parent(fileItem.container);
+            this._popover.set_autohide(true);
+            this._popover.popup();
             this._textArea.set_position(this._cursorPosition);
         } else {
             this._cursorPosition = this._textArea.get_position();
-            this._popover.modal = false;
-            this._popover.set_relative_to(null);
+            this._popover.set_autohide(false);
+            if (this._popover.get_parent())
+                this._popover.unparent();
         }
     }
 
@@ -132,6 +140,9 @@ export var AskRenamePopup = class extends SignalManager.SignalManager {
     }
 
     closeWindow() {
-        this._popover.popdown();
+        if (this._fileItem)
+            this._popover.popdown();
+        else
+            this._cleanAll();
     }
 };

@@ -592,12 +592,14 @@ class RemoteFileOperationsManager extends DbusOperationsManager {
         this.getWaylandParentHandle = this.fileOperationsManager.getWaylandParentHandle = topLevel => {
             return new Promise(resolve => {
                 try {
-                    topLevel.export_handle((actor, handle) => {
+                    const exported = topLevel.export_handle((actor, handle) => {
                         if (handle)
                             resolve(handle);
                         else
                             resolve(false);
                     });
+                    if (!exported)
+                        resolve(false);
                 } catch (e) {
                     console.log(`Failed with "${e.message}" while getting wayland parent handle, WaylandHandle`);
                     resolve(false);
@@ -611,12 +613,12 @@ class RemoteFileOperationsManager extends DbusOperationsManager {
                 'timestamp': Gdk.CURRENT_TIME,
             };
             const parentWindow = eventParameters.parentWindow;
-            const topLevel = parentWindow.get_surface();
+            const topLevel = parentWindow?.get_surface();
             const windowPosition = 'center';
             const timestamp = eventParameters.timestamp;
             let parentHandle = '';
 
-            if (parentWindow) {
+            if (topLevel) {
                 try {
                     if (topLevel.constructor.$gtype === GdkWayland.WaylandToplevel.$gtype) {
                         const handle = await this.getWaylandParentHandle(topLevel);
@@ -635,157 +637,74 @@ class RemoteFileOperationsManager extends DbusOperationsManager {
                     'window-position': new GLib.Variant('s', windowPosition),
                 },
                 freePlatformData: () => {
-                    topLevel.unexport_handle();
+                    if (parentHandle)
+                        topLevel.unexport_handle();
                 },
             };
         };
     }
 
 
-    MoveURIsRemote(fileList, uri, callback) {
-        if (!this.fileOperationsManager.proxy) {
+    /**
+     * Keep the exported parent handle until the D-Bus call finishes, including
+     * errors. The public wrappers retain their callback-based interface.
+     */
+    async _callFileOperation(method, args, callback, errorMessage) {
+        const proxy = this.fileOperationsManager.proxy;
+        if (!proxy) {
             this._sendNoProxyError(callback);
             return;
         }
-        this.fileOperationsManager.proxy.MoveURIsRemote(
-            fileList,
-            uri,
-            this.platformData(),
-            (result, error) => {
-                if (callback)
-                    callback(result, error);
-
-                if (error)
-                    console.log(`Error moving files: ${error.message}`);
+        let result = null;
+        let error = null;
+        try {
+            const platformData = await this.platformData();
+            try {
+                [result, error] = await new Promise(resolve => {
+                    proxy[method](...args, platformData.data, (value, failure) => resolve([value, failure]));
+                });
+            } finally {
+                platformData.freePlatformData();
             }
-        );
+        } catch (failure) {
+            error = failure;
+        }
+        if (callback)
+            callback(result, error);
+        if (error)
+            console.log(`${errorMessage}: ${error.message}`);
+    }
+
+    MoveURIsRemote(fileList, uri, callback) {
+        this._callFileOperation('MoveURIsRemote', [fileList, uri], callback, 'Error moving files');
     }
 
     CopyURIsRemote(fileList, uri, callback) {
-        if (!this.fileOperationsManager.proxy) {
-            this._sendNoProxyError(callback);
-            return;
-        }
-        this.fileOperationsManager.proxy.CopyURIsRemote(
-            fileList,
-            uri,
-            this.platformData(),
-            (result, error) => {
-                if (callback)
-                    callback(result, error);
-
-                if (error)
-                    console.log(`Error copying files: ${error.message}`);
-            }
-        );
+        this._callFileOperation('CopyURIsRemote', [fileList, uri], callback, 'Error copying files');
     }
 
     async RenameURIRemote(fileList, uri, callback) {
-        if (!this.fileOperationsManager.proxy) {
-            this._sendNoProxyError(callback);
-            return;
-        }
-        const platformData = await this.platformData().data;
-        this.fileOperationsManager.proxy.RenameURIRemote(
-            fileList,
-            uri,
-            platformData,
-            (result, error) => {
-                if (callback)
-                    callback(result, error);
-
-                if (error)
-                    console.log(`Error copying files: ${error.message}`);
-            }
-        );
+        return this._callFileOperation('RenameURIRemote', [fileList, uri], callback, 'Error renaming file');
     }
 
     TrashURIsRemote(fileList, callback) {
-        if (!this.fileOperationsManager.proxy) {
-            this._sendNoProxyError(callback);
-            return;
-        }
-        this.fileOperationsManager.proxy.TrashURIsRemote(
-            fileList,
-            this.platformData(),
-            (result, error) => {
-                if (callback)
-                    callback(result, error);
-
-                if (error)
-                    console.log(`Error moving files: ${error.message}`);
-            }
-        );
+        this._callFileOperation('TrashURIsRemote', [fileList], callback, 'Error moving files');
     }
 
     DeleteURIsRemote(fileList, callback) {
-        if (!this.fileOperationsManager.proxy) {
-            this._sendNoProxyError(callback);
-            return;
-        }
-        this.fileOperationsManager.proxy.DeleteURIsRemote(
-            fileList,
-            this.platformData(),
-            (source, error) => {
-                if (callback)
-                    callback(source, error);
-
-                if (error)
-                    console.log(`Error deleting files on the desktop: ${error.message}`);
-            }
-        );
+        this._callFileOperation('DeleteURIsRemote', [fileList], callback, 'Error deleting files on the desktop');
     }
 
     EmptyTrashRemote(askConfirmation, callback) {
-        if (!this.fileOperationsManager.proxy) {
-            this._sendNoProxyError(callback);
-            return;
-        }
-        this.fileOperationsManager.proxy.EmptyTrashRemote(
-            askConfirmation,
-            this.platformData(),
-            (source, error) => {
-                if (callback)
-                    callback(source, error);
-
-                if (error)
-                    console.log(`Error trashing files on the desktop: ${error.message}`);
-            }
-        );
+        this._callFileOperation('EmptyTrashRemote', [askConfirmation], callback, 'Error trashing files on the desktop');
     }
 
     UndoRemote(callback) {
-        if (!this.fileOperationsManager.proxy) {
-            this._sendNoProxyError(callback);
-            return;
-        }
-        this.fileOperationsManager.proxy.UndoRemote(
-            this.platformData(),
-            (result, error) => {
-                if (callback)
-                    callback(result, error);
-
-                if (error)
-                    console.log(`Error performing undo: ${error.message}`);
-            }
-        );
+        this._callFileOperation('UndoRemote', [], callback, 'Error performing undo');
     }
 
     RedoRemote(callback) {
-        if (!this.fileOperationsManager.proxy) {
-            this._sendNoProxyError(callback);
-            return;
-        }
-        this.fileOperationsManager.proxy.RedoRemote(
-            this.platformData(),
-            (result, error) => {
-                if (callback)
-                    callback(result, error);
-
-                if (error)
-                    console.log(`Error performing redo: ${error.message}`);
-            }
-        );
+        this._callFileOperation('RedoRemote', [], callback, 'Error performing redo');
     }
 
     UndoStatus() {

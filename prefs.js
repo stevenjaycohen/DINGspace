@@ -50,7 +50,7 @@ export default class DeskspacePreferences extends ExtensionPreferences {
             return false;
         });
         window.connect('destroy', () => cancellable.cancel());
-        findDesktopApplication(cancellable).then(async application => {
+        findDesktopApplication(this.path, cancellable).then(async application => {
             if (cancellable.is_cancelled())
                 return;
             const appFile = name => Gio.File.new_for_path(GLib.build_filenamev([application.codePath, name])).get_uri();

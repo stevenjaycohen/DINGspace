@@ -1,131 +1,145 @@
 # Packaging and integration validation — 2026-11-29
 
-## Deskspace rename
+## Runtime fixes and follow-up validation
 
-The visible name and project identity now use **Deskspace**: extension UUID
-`deskspace@stevenjaycohen.com`, application ID `com.stevenjaycohen.deskspace`, schema
-`org.gnome.shell.extensions.deskspace`, and `/org/gnome/shell/extensions/deskspace/`.
-The launcher, entry point, translation domain, private data directory, D-Bus paths,
-repository URL, package names, and archives use `deskspace` as well. The actual Desktop
-folder is unchanged. Backend interface 2 rejects mismatched components. Upstream DING
-and feature credits remain intact. There is no migration or recognition of old installs.
+The GTK4 rename popup now detaches and reparents with GTK4 widget APIs during an icon
+redraw. It keeps the edit/cursor, does not treat that temporary detach as a user close,
+and closes cleanly if the file disappears. Modern Nautilus operations now await platform
+data, pass the actual dictionary, and release an exported Wayland parent handle after
+the D-Bus reply, including error paths. The unused workspace-switch callback was removed.
 
-Rename verification passed:
+Three fresh baseline sessions exposed the identity ordering bug: the first surfaces had
+`window:1` while Shell's application cache still lacked the descriptor. Launch now waits
+for `Shell.AppSystem` to recognize it, using `installed-changed`, enable-cycle cancellation,
+and a ten-second timeout. Cancellation removes the temporary signal handlers and timer.
 
-- 98 JavaScript model tests and 11 installer tests.
-- 24 native assertions with two virtual monitors and workspaces on all monitors.
-- 24 native assertions with two virtual monitors and workspaces on the primary only.
-- Syntax checks for all 40 JavaScript runtime/probe files, Python syntax checks, and
-  targeted undefined-name linting.
-- Frontend ZIP inspection: 18 entries, matching current source, with the new identity
-  and no old-name references, application payload, or compiled schema cache.
-- Application archive: 70 payload fingerprints verified; its installer completed a
-  clean installation in a disposable prefix with the new launcher, entry point,
-  manifest, schemas, and `deskspace.mo` translations.
+Final checks for these fixes:
 
-Items 1–18 are implemented. Item 19 has automated native coverage and still requires
-the manual checks below. Item 20's installation documentation and review notes are updated.
+- 109 JavaScript regression tests passed, including popup redraw/closure, all eight modern
+  file-operation wrappers, failure cleanup, and application-cache ordering/cancellation.
+- 14 Python packaging/installer tests passed against the rebuilt repository ZIP.
+- 43 JavaScript and six Python files passed syntax checks; `git diff --check` passed.
+- Both native GNOME Shell 51 configurations passed **36/36** assertions with two monitors:
+  workspaces on the primary only, and workspaces on all monitors. New native checks cover
+  the identity of the first surface, crash recovery, grid recreation without a process
+  restart, the actual two-column GTK frame, popup reparenting, real Nautilus rename/copy,
+  resolved parent-window metadata, and handle release. The GTK component helper runs only
+  in the private test session and is excluded from the ZIP.
 
-## Passed
+Reports and pre-fix snapshots are retained under `/tmp/deskspace-fixes-qs1y0feh/`.
+The native sessions still log the previously observed missing optional services, bad-serial
+window pings, and Shell teardown assertions. Their checks passed; normal login/logout,
+physical input, hotplug, mixed scaling, and audible bell behavior remain manual checks.
+The earlier trash inspection hit an environmental limit confirmed independently by Gio:
+“Trashing on system internal mounts is not supported.” No filesystem/service change was
+made to bypass it. The eight file-operation wrappers have automated argument/lifetime
+coverage; native rename and copy ran on disposable files.
 
-- 98 JavaScript regression tests and 11 Python installer tests.
-- Staged component builds and installation from both release artifacts.
-- Clean installation into an isolated prefix, preservation of the original DING
-  sentinel, and removal of obsolete files owned by Deskspace's installation manifest.
-- Customized descriptor preservation, modified-file refusal, payload integrity,
-  app-only upgrades, and rollback after schema compilation failure.
-- Preferences model checks without a running backend, including dependency errors
-  and cancellation when the preferences window is destroyed.
-- In an isolated headless GNOME Shell/Mutter 51.0 session with two virtual monitors:
-  initial Desktop workspace, primary NORMAL/non-sticky classification, completed
-  fade, monitor detection, native Alt-Tab inclusion, and registered app identity.
 
-## Native integration runner
+## Single-package transition
 
-`tests/run_gnome_integration.py` stages both components and starts a bounded headless
-GNOME Shell/Mutter 51.0 session. It uses private settings, D-Bus, runtime files, and a
-project-local test Desktop. It opens only its own Files, test-app, and preferences
-windows. It does not migrate or change the user's installed extension or normal Desktop.
-The script is executable (mode 755). Example commands:
+Deskspace now distributes `deskspace@stevenjaycohen.com.zip` with Shell modules and the
+GTK4 application under `app/`. The old application release archive is removed. Source
+installation stages the same unified layout. No installed standalone backend is searched,
+changed, or removed. The application ID, UUID, schema ID/path, and interface version 2
+are unchanged. Upstream DING attribution and feature acknowledgments remain intact.
+
+The actual GTK4 DING `meson.build`, `scripts/export-zip.sh`, `dingManager.js`, `extension.js`,
+`data/meson.build`, translation and schema builds were inspected. See
+[the interface guide](../BACKEND_INTERFACE.md#upstream-packaging-reference) for links and
+findings, including the distinction between source-install desktop registration and ZIP
+payload assembly.
+
+## Automated checks
+
+Commands run for this transition:
 
 ```bash
-python3 -B tests/run_gnome_integration.py --monitors 1
-python3 -B tests/run_gnome_integration.py --monitors 2
-python3 -B tests/run_gnome_integration.py --monitors 2 --all-monitor-workspaces
+./export-zip.sh --replace
+node --experimental-vm-modules tests/workspaces.test.cjs
+python3 -B -m unittest discover -s tests -p 'test_packaging.py'
+python3 -B tests/run_gnome_integration.py --monitors 2 --report /tmp/deskspace-unified-native-primary.json
+python3 -B tests/run_gnome_integration.py --monitors 2 --all-monitor-workspaces --report /tmp/deskspace-unified-native-all.json
 ```
 
-The runner checks initial workspace membership, monitor surface count, absence of desktop
-surfaces on an empty workspace, Overview's selected workspace, dismissal, rapid navigation,
-the preference switch, native Desktop activation and Alt-Tab inclusion, first Files launch,
-Files maximization/fullscreen/restore, manually moved Files, ordinary app separation,
-dynamic workspace retention, disable/re-enable, and preferences with the extension disabled.
-It observes window state; it does not compare screenshots or simulate physical input.
+- 101 JavaScript model tests passed. New coverage checks extension-local discovery,
+  rejection of missing/malformed/incompatible/non-executable bundles, cancellation,
+  ignoring obsolete XDG applications, registration failures, and cancellation during
+  registration. Existing workspace, Files, dock, fade, lifecycle, and preference tests pass.
+- 14 Python tests passed. They cover safe source installation, rollback, fingerprint
+  checks, unchanged DING/settings data, customized descriptor preservation, retention of
+  an obsolete standalone application, actual GJS/Gio exclusive registration/cancellation,
+  and inspection of the finished upload ZIP (including relative ESM import closure,
+  source equality, translations, resources, and executable modes).
+- Syntax checks passed for 42 JavaScript files, six Python files, and three Bash wrappers;
+  `git diff --check` passed. The actual `local_install.sh` source workflow also passed in
+  a disposable prefix, with extension-local resources/cache and no external app install.
+- Direct `gnome-extensions install` of the finished ZIP passed in a disposable XDG
+  environment with no display/session bus. It compiled the extension-local schema and
+  preserved the application executable permissions; stdout/stderr were empty.
+- Meson staged build/export passed. It reported unavailable optional pkg-config/CMake
+  discovery for gio-2.0; `glib-compile-schemas` was found and the native application ran.
 
-Workspace integration coverage:
+## Native GNOME 51 coverage
 
-| Configuration | Native assertions |
+The bounded runner extracts the actual release ZIP into an isolated XDG prefix and
+compiles its schema as GNOME Extensions does. It provides no standalone backend or
+preinstalled desktop descriptor. The extension registers its own application identity.
+The runner uses private D-Bus, settings, runtime directories, Desktop files, and two virtual
+monitors. It opens its own Files, test-application, and preferences windows and terminates
+only its private session. It does not install into the user's live desktop.
+
+The initial run passed all 24 existing assertions with primary-monitor-only workspaces.
+Additional assertions check the registered application ID, completed fade, and absence of
+a visible Deskspace dash item. Absence of a dash item is allowed: the first version of
+this new assertion incorrectly required an item to exist, and was corrected. After correction, all 27 assertions passed in both configurations:
+
+| Two-monitor configuration | Native assertions |
 | --- | --- |
-| One virtual monitor (before the full identity rename) | 24/24 passed |
-| Two virtual monitors, workspaces on primary only | 24/24 passed |
-| Two virtual monitors, workspaces on all monitors | 24/24 passed |
+| Workspaces on primary monitor only | 27/27 passed |
+| Workspaces on all monitors | 27/27 passed |
 
-All 40 frontend/backend/probe JavaScript files passed Node syntax checks. Targeted
-undefined-name linting passed for the changed runtime modules and native probe. Both
-release archives were rebuilt. Meson reported missing optional pkg-config/CMake discovery
-for gio-2.0; it found `glib-compile-schemas`, completed the build, and the resulting app ran
-in the native sessions. This was not a runtime GI failure.
+Coverage includes workspace 1, native Alt-Tab/application tracking, monitor surfaces,
+Overview selection/dismissal/rapid navigation, first Files launch, Files maximization,
+fullscreen/restore and manual movement, ordinary application separation, dynamic workspace
+retention, disabling all desktop surfaces, preferences while disabled, and re-enabling
+from another workspace. Native tests inspect window state, not physical keyboard input
+or screenshots. Model tests separately exercise failure/restart safeguards.
 
-The old assertion that every secondary surface must be non-sticky was incorrect.
-GNOME's primary-monitor-only workspace mode can make secondary windows implicitly sticky.
-The refined test verifies that the entire surface is absent off Desktop, rather than
-requiring a particular sticky property. Another assertion now compares current window
-membership after workspace reordering instead of retaining an obsolete workspace object.
+Private-session logs include missing authentication/portal/PipeWire services, Mutter
+bad-serial ping warnings while closing test windows, Adw introspection fallback warnings,
+and Shell teardown assertions after session termination. They do not indicate an app
+launch or preference import failure, but normal login/shutdown is not verified by this harness.
 
-## Verified fixes during item 19
+## Upload review
 
-**Overview selecting the previous workspace:** reproduced before the change. Native events
-showed active workspace index 1, then Overview opening during the workspace animation,
-then active workspace and Overview's adjustment returning to index 0. The corrected
-`EmptyWorkspaceOverviewBehavior` waits for `Clutter.Stage.is_grabbed` to become false and
-rechecks the current workspace in an idle callback. It disconnects its temporary listener
-on replacement or disable. Opening Overview, dismissing it, rapid navigation, and turning
-the option off passed native checks. Production code uses no private Overview adjustment,
-fixed delay, or polling. The test reads the private adjustment only to observe selection.
+Checked the current [GNOME Extensions review guidelines](https://gjs.guide/extensions/review-guidelines/review-guidelines.html).
+The ZIP keeps metadata at its root, includes the unchanged schema XML identity and
+licensing/attribution, and excludes compiled GSettings caches, installers, build scripts,
+Python, test probes, and developer dependencies. GTK imports remain in the separate app
+and preferences process. Application scripts are readable GJS with module shebangs;
+`app/deskspace.js` and `app/createThumbnail.js` retain mode 755. Metadata now declares the
+existing clipboard file operations, as required by the review guidelines.
 
-**Startup from another workspace:** enabling from Overview could leave the primary Desktop
-on workspace 1 without delivering a map event, so the startup view never completed. A
-successful initial launch now selects workspace 1 when Start on Desktop is enabled, allowing
-the normal map handler to finish. Missing dependencies, failed spawns, Overview startup
-mode, and ordinary post-startup restarts do not get this new workspace selection.
+This is a packaging inspection, not approval by GNOME Extensions reviewers. No upload or
+publication was performed. The existing GNOME 51 target is retained; acceptance of the
+Shell version and the extension remains subject to the service's review at submission.
 
-**GNOME 51 API warning:** `Meta.Window.unmaximize()` now receives zero arguments. The
-previous call produced a native warning saying it expected zero and received one. Model
-tests enforce the current signature; subsequent native logs no longer showed that warning.
+## Remaining manual checks
 
-Private nested sessions report missing portal/authentication services, occasional Mutter
-bad-serial ping warnings during automated window closure, and sometimes Shell teardown
-assertions after termination. These are recorded as harness/environment limitations,
-not evidence that a normal login/shutdown is validated.
+- Physical Alt-Tab, keyboard shortcuts, touchpad gestures, and interrupted transitions.
+- Real monitor hotplug, mixed scaling/layouts, and fixed-workspace configurations.
+- Drag-and-drop, context menus, Nautilus operations, archive support, thumbnails, and
+  icon position persistence through a session restart with disposable files.
+- Audible bell behavior and notification history in a normal session.
+- Fresh normal login/logout, visual fade/Overview quality, and the two-column preferences
+  layout at different display sizes. Native checks confirm preference opening; models
+  confirm loading the shared frame without a desktop process, not every widget interaction.
 
-## Remaining manual checks for item 19
+No system runtime dependencies, plugins, services, or user-installed extensions were
+upgraded or removed. Previously installed standalone payloads and custom descriptors
+remain untouched by the new installer and bundled discovery.
 
-These are required before calling the complete integration matrix verified:
-
-1. Physical keyboard shortcuts and touchpad gestures, including interrupted gestures.
-   The automated runner invokes Shell's workspace action, not physical input events.
-2. Real monitor hotplug, scaling, and mixed display arrangements; fixed-workspace mode.
-3. Drag-and-drop, context menus, Nautilus file operations, archives, thumbnails, and
-   spatial position persistence through a process/session restart using disposable files.
-4. Audible system-bell behavior, muted-sound fallback, and notification history in a
-   normal desktop session. The model tests cover notification handling.
-5. A fresh login/logout and subjective fade/Overview rendering; manual settings layout
-   inspection at different display sizes. The headless preferences check verifies opening,
-   not visual layout or every widget interaction.
-
-## Item 20: documentation and review preparation
-
-The README explains the two-part installation, shared icon-position metadata,
-Desktop Settings, and the workspace features in user-facing language. CONTRIBUTING describes
-component builds, tests, artifacts, identity ownership, and the review-facing architecture.
-`BACKEND_INTERFACE.md` records the compatibility and launch contract. Upstream and feature
-credits remain intact. No review comment or release has been posted automatically.
+Pre-change file snapshots are retained in `/tmp/deskspace-package-before-vjg0y8uw/`.
+The two JSON native reports use the `/tmp/deskspace-unified-native-*.json` paths above.
+Build, source-install, and unit-test temporary directories were removed by their harnesses.

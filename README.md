@@ -47,20 +47,13 @@ have that option enabled. Your Files windows stay where you put them.
 
 ### From GNOME Extensions
 
-Deskspace has two parts: the desktop application draws your icons, and the GNOME
-extension gives your desktop its workspace. **Install both parts.** The extension download
-alone does not include the desktop application.
+1. Install Deskspace from [GNOME Extensions](https://extensions.gnome.org/).
+2. Disable any competing desktop-icons extension, including Desktop Icons NG (DING).
+3. Enable Deskspace.
 
-1. Download `deskspace-desktop.tar.gz` from this repository. Extract it into an empty
-   folder, open a terminal in that folder, and run `python3 install.py`. This installs
-   the desktop application for your user account.
-2. Install the extension through [extensions.gnome.org](https://extensions.gnome.org/).
-3. Turn off Desktop Icons NG (DING), if you use it, then turn on Deskspace.
-
-When updating Deskspace, turn it off before installing. Log out and back in after the
-update so GNOME loads the new code.
-If the installer finds files it does not recognize, it stops and explains the problem;
-it does not overwrite them.
+The extension includes its GTK4 desktop application. No second download or installer is
+needed. Ordinary system runtime dependencies are listed below. When updating, turn
+Deskspace off first and log out and back in so GNOME loads the new code.
 
 If you already use Desktop Icons NG (DING), **turn it off before turning Deskspace on** in GNOME Extensions. This keeps the two extensions from drawing desktop icons at the same time.
 
@@ -108,7 +101,7 @@ Deskspace is made for **GNOME Shell 51 on Wayland** and has been tested on **Deb
 You'll also need:
 
 - GNOME Files (Nautilus) for browsing and working with files
-- The separate Deskspace desktop application, GJS, GTK 4, and libadwaita
+- GJS, GTK 4, libadwaita, and GnomeDesktop 4 introspection libraries
 - File Roller or GNOME AutoAr for working with archives
 - A Desktop folder in your home folder
 
@@ -142,9 +135,9 @@ Your desktop icons disappear while Deskspace is off. Your files stay where they 
 
 **Why does Deskspace say the desktop application is missing or incompatible?**
 
-Install the matching desktop application before enabling the extension. Deskspace checks
-that the two parts can work together and tells you if something is missing. After
-installing or repairing the application, turn Deskspace off and back on. It does not
+Reinstall the Deskspace extension and check the runtime dependencies above. Deskspace
+checks its bundled application before launching it. After repairing the installation,
+turn Deskspace off and back on. It does not
 download software or keep trying to launch a broken installation.
 
 ## For developers and contributors

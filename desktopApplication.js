@@ -29,42 +29,65 @@ function executableInfo(file, cancellable) {
     });
 }
 
-export async function findDesktopApplication(cancellable) {
-    const directories = [GLib.get_user_data_dir(), ...GLib.get_system_data_dirs()];
-    for (const directory of directories) {
-        const root = GLib.build_filenamev([directory, 'deskspace']);
-        const manifestFile = Gio.File.new_for_path(GLib.build_filenamev([root, 'backend.json']));
-        let manifest;
-        try {
-            manifest = await readManifest(manifestFile, cancellable);
-        } catch (error) {
-            if (error.matches && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
-                continue;
-            throw new Error(`Cannot read the Deskspace application manifest in ${root}. ` +
-                `Reinstall the desktop application. ${error.message}`);
-        }
-        if (!manifest || manifest.interface_version !== BACKEND_INTERFACE_VERSION ||
-            manifest.application_id !== BACKEND_APPLICATION_ID || manifest.entry_point !== 'app/deskspace.js') {
-            throw new Error(`The Deskspace desktop application in ${root} is incompatible. ` +
-                `Install an application supporting interface ${BACKEND_INTERFACE_VERSION}, then turn Deskspace off and on.`);
-        }
-        const codePath = GLib.build_filenamev([root, 'app']);
-        const executable = Gio.File.new_for_path(GLib.build_filenamev([codePath, 'deskspace.js']));
-        let info;
-        try {
-            info = await executableInfo(executable, cancellable);
-        } catch (error) {
-            throw new Error(`The Deskspace desktop application in ${root} is incomplete or inaccessible. ` +
-                `Reinstall the desktop application. ${error.message}`);
-        }
-        if (info.get_file_type() !== Gio.FileType.REGULAR || !info.get_attribute_boolean('access::can-execute'))
-            throw new Error(`The Deskspace desktop application in ${root} is not executable. Reinstall the desktop application.`);
-        return {
-            codePath,
-            argv: [executable.get_path(), '-E', '-P', codePath,
-                '--extension-interface', `${BACKEND_INTERFACE_VERSION}`],
-        };
+// Resolve only this extension's payload. Old XDG installations are never candidates.
+export async function findDesktopApplication(extensionPath, cancellable) {
+    const root = extensionPath;
+    const manifestFile = Gio.File.new_for_path(GLib.build_filenamev([root, 'backend.json']));
+    let manifest;
+    try {
+        manifest = await readManifest(manifestFile, cancellable);
+    } catch (error) {
+        throw new Error(`Cannot read the bundled Deskspace application manifest in ${root}. ` +
+            `Reinstall the Deskspace extension. ${error.message}`);
     }
-    throw new Error('Install the separate Deskspace desktop application, then turn Deskspace off and on. ' +
-        'Installation: https://github.com/stevenjaycohen/deskspace/blob/master/BACKEND_INTERFACE.md');
+    if (!manifest || manifest.interface_version !== BACKEND_INTERFACE_VERSION ||
+        manifest.application_id !== BACKEND_APPLICATION_ID || manifest.entry_point !== 'app/deskspace.js') {
+        throw new Error(`The bundled Deskspace application in ${root} is incompatible. ` +
+            'Reinstall the Deskspace extension, then turn it off and on.');
+    }
+    const codePath = GLib.build_filenamev([root, 'app']);
+    const executable = Gio.File.new_for_path(GLib.build_filenamev([codePath, 'deskspace.js']));
+    let info;
+    try {
+        info = await executableInfo(executable, cancellable);
+    } catch (error) {
+        throw new Error(`The bundled Deskspace application in ${root} is incomplete or inaccessible. ` +
+            `Reinstall the Deskspace extension. ${error.message}`);
+    }
+    if (info.get_file_type() !== Gio.FileType.REGULAR || !info.get_attribute_boolean('access::can-execute'))
+        throw new Error(`The bundled Deskspace application in ${root} is not executable. Reinstall the Deskspace extension.`);
+    return {
+        codePath,
+        argv: [executable.get_path(), '-E', '-P', codePath,
+            '--extension-interface', `${BACKEND_INTERFACE_VERSION}`],
+    };
+}
+
+// Shell needs a desktop ID for native app tracking. Never replace an existing
+// user descriptor (including a customized descriptor from a standalone install).
+export async function registerDesktopApplication(extensionPath, cancellable) {
+    const directory = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_data_dir(), 'applications']));
+    try {
+        directory.make_directory_with_parents(cancellable);
+    } catch (error) {
+        if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+            throw error;
+    }
+    const name = `${BACKEND_APPLICATION_ID}.desktop`;
+    const source = Gio.File.new_for_path(GLib.build_filenamev([extensionPath, name]));
+    const target = directory.get_child(name);
+    return new Promise((resolve, reject) => {
+        source.copy_async(target, Gio.FileCopyFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable, null,
+            (file, result) => {
+                try {
+                    file.copy_finish(result);
+                    resolve();
+                } catch (error) {
+                    if (error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+                        resolve();
+                    else
+                        reject(new Error(`Cannot register Deskspace's application identity. ${error.message}`));
+                }
+            });
+    });
 }

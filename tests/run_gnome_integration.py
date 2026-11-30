@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
@@ -24,7 +25,7 @@ def child(workspace):
                     os.environ['DESKSPACE_TEST_PRIMARY_ONLY']], check=True)
     for key, value in [('show-home', 'false'), ('show-trash', 'false'), ('show-volumes', 'false'),
                        ('show-network-volumes', 'false'), ('desktop-fade-duration', '0.1')]:
-        subprocess.run(['gsettings', '--schemadir', str(prefix / 'share/deskspace/schemas'),
+        subprocess.run(['gsettings', '--schemadir', str(prefix / f'share/gnome-shell/extensions/{uuid}/schemas'),
                         'set', 'org.gnome.shell.extensions.deskspace', key, value], check=True)
     with (workspace / 'shell.log').open('w') as log:
         command = ['gnome-shell', '--wayland', '--headless', '--no-x11', '--force-animations',
@@ -51,14 +52,14 @@ def run(case, monitors, report, all_monitor_workspaces):
     with tempfile.TemporaryDirectory(prefix='.deskspace-test-', dir=REPO) as directory, \
             tempfile.TemporaryDirectory(prefix='.dsr-', dir=REPO) as runtime:
         workspace = Path(directory)
-        with (workspace / 'build.log').open('w') as log:
-            # The same build path used by both release artifacts, isolated with DESTDIR.
-            builddir = workspace / 'build'
-            for command in [['meson', 'setup', str(builddir), str(REPO), '--prefix=/deskspace'],
-                            ['meson', 'compile', '-C', str(builddir)],
-                            ['meson', 'install', '-C', str(builddir), '--destdir', str(workspace / 'stage'), '--no-rebuild']]:
-                subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
+        # Exercise the actual upload ZIP with no source-install descriptor or app.
         prefix = workspace / 'stage/deskspace'
+        extension = prefix / 'share/gnome-shell/extensions/deskspace@stevenjaycohen.com'
+        with zipfile.ZipFile(REPO / 'deskspace@stevenjaycohen.com.zip') as archive:
+            archive.extractall(extension)
+            for info in archive.infolist():
+                (extension / info.filename).chmod((info.external_attr >> 16) & 0o777)
+        subprocess.run(['glib-compile-schemas', str(extension / 'schemas')], check=True)
         entry = prefix / 'share/gnome-shell/extensions/deskspace@stevenjaycohen.com/extension.js'
         entry.write_text(entry.read_text() + f"\nimport('{(REPO / 'tests/gnomeIntegration.js').as_uri()}').then(probe => probe.run());\n")
         config = workspace / 'config'
@@ -87,6 +88,7 @@ app.run([]);
                    DESKSPACE_TEST_RESULTS=str(workspace / 'results.json'), DESKSPACE_TEST_CASE=case,
                    DESKSPACE_TEST_MONITORS=str(monitors), DESKSPACE_TEST_DESKTOP=str(workspace / 'Desktop'),
                    DESKSPACE_TEST_PRIMARY_ONLY='false' if all_monitor_workspaces else 'true',
+                   DESKSPACE_TEST_COMPONENT_SCRIPT=str(REPO / 'tests/gtkComponents.js'),
                    DESKSPACE_TEST_WINDOW_SCRIPT=str(test_script))
         env.pop('DISPLAY', None)
         with (workspace / 'session.log').open('w') as log:

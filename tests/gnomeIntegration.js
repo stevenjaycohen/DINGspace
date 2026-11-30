@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Test-only probe loaded into an isolated Shell; never installed in either package.
+// Test-only probe loaded into an isolated Shell; never installed in the release ZIP.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const checks = [];
@@ -60,6 +61,9 @@ async function waitFor(predicate, timeout = 10000) {
 export async function run() {
     try {
         await waitFor(desktop);
+        check('first desktop surface already has its registered application identity',
+            Shell.WindowTracker.get_default().get_window_app(desktop())?.get_id() ===
+                'com.stevenjaycohen.deskspace.desktop');
         await delay(800);
         if (Main.overview.visible) {
             Main.overview.hide();
@@ -82,6 +86,9 @@ export async function run() {
         check('Overview opens over the selected empty workspace', Main.overview.visible &&
             global.workspace_manager.get_active_workspace() === empty &&
             Math.abs(state('selection').overviewWorkspace - empty.index()) < 0.01);
+        const dockItems = Main.overview.dash._box.get_children().filter(item =>
+            item.child?._delegate?.app?.get_id() === 'com.stevenjaycohen.deskspace.desktop');
+        check('Deskspace is hidden from the native dash', dockItems.every(item => !item.visible));
         if (GLib.getenv('DESKSPACE_TEST_CASE') === 'reproduce')
             return;
         // Regression: dismissing Overview must not immediately reopen it.
@@ -111,6 +118,10 @@ export async function run() {
         await delay(600);
         check('native Desktop activation returns to workspace 1', global.workspace_manager.get_active_workspace() === first);
         check('Desktop remains in native Alt-Tab', global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).includes(desktop()));
+        check('bundled install retains the registered application ID',
+            Shell.WindowTracker.get_default().get_window_app(desktop())?.get_id() ===
+                'com.stevenjaycohen.deskspace.desktop');
+        check('desktop fade completes', desktop().get_compositor_private()?.opacity === 255);
         await command(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')]);
         const files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
         await delay(600);
@@ -168,6 +179,30 @@ export async function run() {
             global.workspace_manager.get_active_workspace_index() === 0 && !Main.overview.visible);
         await waitFor(() => surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
         check('all monitor surfaces return after re-enable', surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
+        const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj;
+        const oldProcess = extension.data.currentProcess;
+        oldProcess.subprocess.force_exit();
+        await waitFor(() => extension.data.currentProcess && extension.data.currentProcess !== oldProcess && desktop());
+        await waitFor(() => surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
+        check('unexpected desktop termination restarts an authenticated client',
+            extension.data.currentProcess.query_window_belongs_to(desktop()));
+        const restartedProcess = extension.data.currentProcess;
+        const oldWindow = desktop();
+        const geometry = extension.getDesktopGeometry().recursiveUnpack();
+        extension.data.actionGroup.change_action_state('desktopGeometry', new GLib.Variant('av',
+            geometry.map(monitor => new GLib.Variant('a{sd}', {...monitor, width: monitor.width - 64}))));
+        await waitFor(() => desktop() && desktop() !== oldWindow &&
+            surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
+        check('monitor geometry recreates GTK grids without restarting the client',
+            extension.data.currentProcess === restartedProcess);
+        extension.updateDesktopGeometry();
+        Gio.Subprocess.new(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')], Gio.SubprocessFlags.NONE);
+        await waitFor(() => windows().some(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
+        await command(['gjs', '-m', GLib.getenv('DESKSPACE_TEST_COMPONENT_SCRIPT')]);
+        const componentFile = Gio.File.new_for_path(GLib.build_filenamev([
+            GLib.path_get_dirname(GLib.getenv('DESKSPACE_TEST_RESULTS')), 'components.json']));
+        const [, contents] = componentFile.load_contents(null);
+        checks.push(...JSON.parse(new TextDecoder().decode(contents)));
     } catch (error) {
         checks.push({name: 'probe error', passed: false, error: error.message, stack: error.stack});
     } finally {

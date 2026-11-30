@@ -2,10 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-prefix = get_option('prefix')
-extension_uuid = get_option('extension_uuid')
-
-application_code_dir = join_paths(application_dir, 'app')
+application_code_dir = join_paths(extensions_dir, 'app')
 
 install_data([
     'askRenamePopup.js',

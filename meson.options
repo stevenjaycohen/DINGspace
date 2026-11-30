@@ -1,4 +1,2 @@
-option('install_extension', type: 'boolean', value: true, description: 'Install the GNOME Shell frontend')
-option('install_app', type: 'boolean', value: true, description: 'Install the separate GTK desktop application')
 option('extension_uuid', type : 'string', value : 'deskspace@stevenjaycohen.com', description : 'The extension uuid. Can be configured for those distros that include their own version and do not allow to install this one from extensions.gnome.org.')
 option('extension_name', type : 'string', value : 'Deskspace', description : 'The extension name. Can be configured for those distros that include their own version and do not allow to install this one and do not allow to install this one from extensions.gnome.org.')

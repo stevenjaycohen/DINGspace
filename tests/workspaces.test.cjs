@@ -102,7 +102,7 @@ async function fixture(activeIndex = 1) {
                     ? {BACKEND_INTERFACE_VERSION: 2, BACKEND_INCOMPATIBLE_EXIT_STATUS: 78,
                         BACKEND_APPLICATION_ID: 'com.stevenjaycohen.deskspace'}
                     : specifier === './desktopApplication.js'
-                        ? {findDesktopApplication: async () => ({argv: ['desktop']})} : {default: {}});
+                        ? {findDesktopApplication: async () => ({argv: ['desktop']}), registerDesktopApplication: async () => {}} : {default: {}});
             return new vm.SyntheticModule(Object.keys(exports), function () {
                 for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
             }, {context});
@@ -591,7 +591,7 @@ test('workspace behavior preferences toggle independently and clean up on disabl
     const f = await behaviorsFixture();
     const controller = new f.WorkspaceBehaviors(f.settings);
     controller.enable();
-    assert.equal(f.windowManager.signals.size, 7);
+    assert.equal(f.windowManager.signals.size, 6);
     assert.equal(f.Main.overview.signals.size, 1);
     f.settings.set_boolean('maximize-windows-to-workspace', false);
     assert.equal(f.windowManager.signals.size, 0);
@@ -605,14 +605,14 @@ test('workspace behavior preferences toggle independently and clean up on disabl
     f.flush();
     assert.equal(f.Main.overview.shown, 1);
     f.settings.set_boolean('maximize-windows-to-workspace', true);
-    assert.equal(f.windowManager.signals.size, 7);
+    assert.equal(f.windowManager.signals.size, 6);
     controller.disable();
     assert.equal(f.windowManager.signals.size, 0);
     assert.equal(f.Main.extensionManager.signals.size, 0);
     assert.equal(f.settings.signals.size, 0);
     assert.equal(f.timers.size, 0);
     controller.enable();
-    assert.equal(f.windowManager.signals.size, 7);
+    assert.equal(f.windowManager.signals.size, 6);
     controller.disable();
 });
 
@@ -630,7 +630,7 @@ test('active standalone extensions prevent duplicate handling and hand off when 
         f.Main.extensionManager.extensions.set(uuid, extension);
         f.Main.extensionManager.emit('extension-state-changed', extension);
     }
-    assert.equal(f.windowManager.signals.size, 7);
+    assert.equal(f.windowManager.signals.size, 6);
     const activating = {uuid: uuids[0], state: 8};
     f.Main.extensionManager.extensions.set(activating.uuid, activating);
     f.Main.extensionManager.emit('extension-state-changed', activating);
@@ -1131,29 +1131,34 @@ test('system-bell preference toggles immediately and waits for the standalone re
 async function startupFixture(on) {
     const f = await fixture(1);
     let discover = async () => ({argv: ['desktop']});
+    let register = async () => {};
     const notifications = [];
     f.Main.notifyError = (...args) => notifications.push(args);
     let activations = 0;
     f.workspaces[0].activate = () => { activations++; f.manager.active = f.workspaces[0]; };
     f.Main.overview.hide = () => { f.Main.overview.visible = false; };
-    const {default: Extension} = await f.load('extension.js', {
+    const {default: Extension, waitForDesktopIdentity} = await f.load('extension.js', {
+        'gi://GLib': {default: f.GLib},
         'gi://Gio': {default: {Cancellable}},
+        'gi://GObject': {default: {Object: Signals, signal_handler_disconnect: (token, id) => token.disconnect(id)}},
+        'gi://Shell': {default: {AppSystem: {get_default: () => ({lookup_app: () => ({})})}}},
         'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
         'resource:///org/gnome/shell/ui/main.js': f.Main,
         './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
         './visibleArea.js': {VisibleArea: class {}},
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}, FilesWorkspaceBehavior: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
-        './desktopApplication.js': {findDesktopApplication: token => discover(token)},
+        './desktopApplication.js': {findDesktopApplication: (_path, token) => discover(token),
+            registerDesktopApplication: (_path, token) => register(token)},
         './desktopDock.js': {DesktopDock: class {}},
-    });
+    }, '\nexport {waitForDesktopIdentity};');
     const extension = new Extension({});
     extension.data.launchCancellable = new Cancellable();
     extension.data.startupViewPending = true;
     extension.data.settings = {get_boolean: key => {
         assert.equal(key, 'start-on-desktop'); return on;
     }};
-    return {...f, extension, notifications, setDiscovery(fn) { discover = fn; }, activations: () => activations};
+    return {...f, extension, waitForDesktopIdentity, notifications, setDiscovery(fn) { discover = fn; }, setRegistration(fn) { register = fn; }, activations: () => activations};
 }
 
 test('desktop launch waits for application discovery to finish', async () => {
@@ -1164,11 +1169,40 @@ test('desktop launch waits for application discovery to finish', async () => {
     let launches = 0;
     extension._launchDesktopProcess = () => launches++;
     extension.launchDesktop();
-    await Promise.resolve();
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(launches, 0);
     finish();
     await pending;
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(launches, 1);
+});
+
+test('registration failures report once without spawning or scheduling a restart', async () => {
+    const f = await startupFixture(true);
+    let launches = 0;
+    f.extension._launchDesktopProcess = () => launches++;
+    f.setRegistration(async () => { throw new Error('Cannot register Deskspace identity'); });
+    f.extension.launchDesktop();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(launches, 0);
+    assert.equal(f.notifications.length, 1);
+    assert.match(f.notifications[0][1], /Cannot register/);
+    assert.equal(f.timers.size, 0);
+});
+
+test('disable during identity registration prevents a late launch', async () => {
+    const f = await startupFixture(true);
+    let finish;
+    f.setRegistration(() => new Promise(resolve => { finish = resolve; }));
+    let launches = 0;
+    f.extension._launchDesktopProcess = () => launches++;
+    f.extension.launchDesktop();
+    await new Promise(resolve => setImmediate(resolve));
+    f.extension.data.launchCancellable.cancel();
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(launches, 0);
+    assert.equal(f.notifications.length, 0);
 });
 
 test('disable while application discovery is pending prevents a late desktop launch', async () => {
@@ -1747,6 +1781,7 @@ test('re-enable cannot revive a launch awaiting the previous application discove
     extension.launchDesktop();
     finish();
     await pending;
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(launches, 1, 'only the new enable cycle may launch');
 });
 
@@ -2179,8 +2214,8 @@ async function applicationDiscoveryFixture(installations = {}) {
                 },
                 query_info_finish({token}) {
                     if (token.is_cancelled()) throw ioError(2);
-                    if (data.missingExecutable) throw ioError(1);
-                    return {get_file_type: () => 1, get_attribute_boolean: () => data.executable !== false};
+                    if (!data || data.missingExecutable) throw ioError(1);
+                    return {get_file_type: () => data?.directory ? 2 : 1, get_attribute_boolean: () => data.executable !== false};
                 },
             };
         }},
@@ -2193,43 +2228,45 @@ async function applicationDiscoveryFixture(installations = {}) {
     return {...f, findDesktopApplication, operations};
 }
 
-test('application discovery prefers the independently installed user app and passes the interface version', async () => {
-    const f = await applicationDiscoveryFixture({'/user/share/deskspace': {}, '/system/share/deskspace': {}});
+test('application discovery uses the bundled app even when standalone installations exist', async () => {
+    const f = await applicationDiscoveryFixture({'/extension': {}, '/user/share/deskspace': {}, '/system/share/deskspace': {}});
     const token = new Cancellable();
-    const application = await f.findDesktopApplication(token);
-    assert.equal(application.codePath, '/user/share/deskspace/app');
-    assert.deepEqual([...application.argv], ['/user/share/deskspace/app/deskspace.js', '-E', '-P',
-        '/user/share/deskspace/app', '--extension-interface', '2']);
+    const application = await f.findDesktopApplication('/extension', token);
+    assert.equal(application.codePath, '/extension/app');
+    assert.deepEqual([...application.argv], ['/extension/app/deskspace.js', '-E', '-P',
+        '/extension/app', '--extension-interface', '2']);
     assert.equal(f.operations.length, 2);
-    assert.ok(f.operations.every(operation => operation.token === token));
+    assert.ok(f.operations.every(operation => operation.token === token && operation.path.startsWith('/extension/')));
 });
 
-test('application discovery falls back to an installed system app when no user manifest exists', async () => {
-    const f = await applicationDiscoveryFixture({'/system/share/deskspace': {}});
-    const application = await f.findDesktopApplication(new Cancellable());
-    assert.equal(application.codePath, '/system/share/deskspace/app');
+test('a standalone application cannot substitute for a missing bundled app', async () => {
+    const f = await applicationDiscoveryFixture({'/user/share/deskspace': {}, '/system/share/deskspace': {}});
+    await assert.rejects(f.findDesktopApplication('/extension', new Cancellable()), /Reinstall the Deskspace extension/);
+    assert.equal(f.operations.length, 1);
 });
 
-test('incompatible or unsafe manifests stop discovery instead of selecting another installation', async () => {
+test('incompatible or unsafe bundled manifests stop discovery', async () => {
     for (const change of [{interface_version: 1}, {entry_point: '../../other.js'}, {application_id: 'other.app'}]) {
-        const f = await applicationDiscoveryFixture({
-            '/user/share/deskspace': {manifest: change}, '/system/share/deskspace': {},
-        });
-        await assert.rejects(f.findDesktopApplication(new Cancellable()), /incompatible/);
-        assert.equal(f.operations.length, 1, 'do not query an executable or silently fall back');
+        const f = await applicationDiscoveryFixture({'/extension': {manifest: change}, '/system/share/deskspace': {}});
+        await assert.rejects(f.findDesktopApplication('/extension', new Cancellable()), /incompatible/);
+        assert.equal(f.operations.length, 1);
     }
 });
 
-test('missing, malformed, incomplete and non-executable applications produce installation guidance', async () => {
-    for (const [installations, message] of [
-        [{}, /Install the separate Deskspace desktop application/],
-        [{'/user/share/deskspace': {raw: '{invalid'}}, /Reinstall/],
-        [{'/user/share/deskspace': {missingExecutable: true}}, /Reinstall/],
-        [{'/user/share/deskspace': {executable: false}}, /Reinstall/],
-    ]) {
+test('missing, malformed, incomplete and non-executable bundles produce extension repair guidance', async () => {
+    for (const installations of [{}, {'/extension': {raw: '{invalid'}},
+        {'/extension': {missingExecutable: true}}, {'/extension': {executable: false}},
+        {'/extension': {directory: true}}]) {
         const f = await applicationDiscoveryFixture(installations);
-        await assert.rejects(f.findDesktopApplication(new Cancellable()), message);
+        await assert.rejects(f.findDesktopApplication('/extension', new Cancellable()), /Reinstall the Deskspace extension/);
     }
+});
+
+test('bundled application discovery respects cancellation', async () => {
+    const f = await applicationDiscoveryFixture({'/extension': {}});
+    const token = new Cancellable();
+    token.cancel();
+    await assert.rejects(f.findDesktopApplication('/extension', token));
 });
 
 test('dependency failure notifies once without launching or scheduling a restart', async () => {
@@ -2487,7 +2524,7 @@ async function preferencesFixture(discover = async () => ({codePath: '/installed
             SettingsSchemaSource: {get_default: () => ({lookup(id) { schemaLookups.push(id); return {id}; }})},
             Settings: class {constructor(options) { this.schema = options.settings_schema.id; }},
         }},
-        './desktopApplication.js': {findDesktopApplication: discover},
+        './desktopApplication.js': {findDesktopApplication: (_path, token) => discover(token)},
     }, '', {
         'file:///installed/app/prefswindow.js': {preferencesFrame(...settings) {frames.push(settings); return {kind: 'settings-frame'};}},
         'file:///installed/app/enums.js': {SCHEMA_GTK: 'gtk-settings', SCHEMA_NAUTILUS: 'files-settings'},
@@ -2528,4 +2565,212 @@ test('closing preferences cancels discovery and prevents late UI construction', 
     await new Promise(ready => setImmediate(ready));
     assert.equal(token.is_cancelled(), true);
     assert.equal(f.frames.length, 0);
+});
+
+async function identityWaitFixture() {
+    const f = await startupFixture(true);
+    let registered = false;
+    const appSystem = Object.assign(new Signals(), {lookup_app(id) {
+        assert.equal(id, 'com.stevenjaycohen.deskspace.desktop');
+        return registered ? {} : null;
+    }});
+    const token = Object.assign(new Signals(), {
+        cancelled: false,
+        is_cancelled() { return this.cancelled; },
+        cancel() { this.cancelled = true; this.emit('cancelled'); },
+    });
+    return {...f, appSystem, token, register() { registered = true; appSystem.emit('installed-changed'); }};
+}
+
+test('GTK startup waits for the application cache rather than just the descriptor copy', async () => {
+    const f = await identityWaitFixture();
+    let ready = false;
+    const waiting = f.waitForDesktopIdentity(f.appSystem, f.token).then(() => { ready = true; });
+    f.appSystem.emit('installed-changed');
+    await Promise.resolve();
+    assert.equal(ready, false, 'unrelated application changes cannot permit a launch');
+    f.register();
+    await waiting;
+    assert.equal(ready, true);
+    assert.equal(f.appSystem.signals.size, 0);
+    assert.equal(f.token.signals.size, 0);
+    assert.equal(f.timers.size, 0);
+});
+
+test('disable and registration timeout release all identity wait handlers', async () => {
+    for (const cancel of [true, false]) {
+        const f = await identityWaitFixture();
+        const waiting = f.waitForDesktopIdentity(f.appSystem, f.token);
+        const rejected = assert.rejects(waiting, cancel ? /cancelled/ : /could not register/);
+        if (cancel) f.token.cancel();
+        else f.flush();
+        await rejected;
+        assert.equal(f.appSystem.signals.size, 0);
+        assert.equal(f.token.signals.size, 0);
+        assert.equal(f.timers.size, 0);
+        f.register();
+    }
+});
+
+test('an already registered identity needs no handlers or timers', async () => {
+    const f = await identityWaitFixture();
+    f.register();
+    await f.waitForDesktopIdentity(f.appSystem, f.token);
+    assert.equal(f.appSystem.signals.size, 0);
+    assert.equal(f.token.signals.size, 0);
+    assert.equal(f.timers.size, 0);
+});
+
+async function fileOperationFixture() {
+    const f = await fixture();
+    class WaylandToplevel {}
+    WaylandToplevel.$gtype = {};
+    const {RemoteFileOperationsManager} = await f.load('app/dbusUtils.js', {
+        'gi://GObject': {default: {Object: Signals, TYPE_BOOLEAN: 'bool', registerClass: (_meta, type) => type}},
+        'gi://GLib': {default: {...f.GLib, Variant: class { constructor(type, value) { this.type = type; this.value = value; } }}},
+        'gi://Gdk?version=4.0': {default: {CURRENT_TIME: 0}},
+        'gi://GdkWayland': {default: {WaylandToplevel}},
+    }, '\nexport {RemoteFileOperationsManager};');
+    const target = {proxy: {}};
+    const manager = new RemoteFileOperationsManager({get_active_window: () => null}, target, null, null, null);
+    return {...f, manager, target, WaylandToplevel};
+}
+
+test('all modern file operations await platform data and hold it until D-Bus completes', async () => {
+    const operations = [
+        ['MoveURIsRemote', [['file:///source'], 'file:///target']],
+        ['CopyURIsRemote', [['file:///source'], 'file:///target']],
+        ['RenameURIRemote', ['file:///source', 'new-name']],
+        ['TrashURIsRemote', [['file:///source']]],
+        ['DeleteURIsRemote', [['file:///source']]],
+        ['EmptyTrashRemote', [true]], ['UndoRemote', []], ['RedoRemote', []],
+    ];
+    for (const [method, args] of operations) {
+        const f = await fileOperationFixture();
+        let provideData;
+        let finishCall;
+        let calls = 0;
+        const events = [];
+        const data = {'parent-handle': 'wayland:test', timestamp: 123};
+        f.manager.platformData = () => new Promise(resolve => { provideData = resolve; });
+        f.target.proxy[method] = (...parameters) => {
+            calls++;
+            assert.deepEqual(parameters.slice(0, -2), args);
+            assert.equal(parameters.at(-2), data);
+            finishCall = parameters.at(-1);
+        };
+        f.manager[method](...args, (result, error) => {
+            assert.equal(result, 'done'); assert.equal(error, null); events.push('callback');
+        });
+        assert.equal(calls, 0);
+        provideData({data, freePlatformData() { events.push('release'); }});
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(calls, 1);
+        assert.deepEqual(events, []);
+        finishCall('done', null);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(events, ['release', 'callback']);
+    }
+});
+
+test('D-Bus errors and synchronous proxy failures release the parent handle exactly once', async () => {
+    for (const synchronous of [true, false]) {
+        const f = await fileOperationFixture();
+        const failure = new Error('operation failed');
+        let released = 0;
+        let callbacks = 0;
+        f.manager.platformData = async () => ({data: {}, freePlatformData() { released++; }});
+        f.target.proxy.RenameURIRemote = (...args) => {
+            if (synchronous) throw failure;
+            args.at(-1)(null, failure);
+        };
+        await f.manager.RenameURIRemote('file:///source', 'new-name', (_result, error) => {
+            callbacks++; assert.equal(error, failure); assert.equal(released, 1);
+        });
+        assert.equal(released, 1);
+        assert.equal(callbacks, 1);
+    }
+});
+
+test('platform data works with no active window and only releases successful Wayland exports', async () => {
+    const f = await fileOperationFixture();
+    const unparented = await f.manager.platformData();
+    assert.equal(unparented.data['parent-handle'].value, '');
+    unparented.freePlatformData();
+    for (const exported of [true, false]) {
+        let released = 0;
+        const surface = new f.WaylandToplevel();
+        surface.export_handle = callback => {
+            if (exported) queueMicrotask(() => callback(surface, 'handle'));
+            return exported;
+        };
+        surface.unexport_handle = () => released++;
+        f.manager._mainApp = {get_active_window: () => ({get_surface: () => surface})};
+        const data = await f.manager.platformData();
+        assert.equal(data.data['parent-handle'].value, exported ? 'wayland:handle' : '');
+        data.freePlatformData();
+        assert.equal(released, exported ? 1 : 0);
+    }
+});
+
+async function renamePopupFixture() {
+    const f = await fixture();
+    const {SignalManager} = await f.load('app/signalManager.js', {});
+    class Widget extends Signals {
+        constructor(properties = {}) { super(); Object.assign(this, properties); this.position = 0; }
+        append() {} set_child() {} add_css_class() {} update_property() {} set_width_chars() {}
+        set_default_widget() {} show() {} grab_focus_without_selecting() {} select_region() {}
+        get_position() { return this.position; } set_position(value) { this.position = value; }
+    }
+    class Popover extends Widget {
+        set_parent(parent) { assert.ok(!this.parent); this.parent = parent; }
+        get_parent() { return this.parent; }
+        unparent() { this.parent = null; this.emit('closed'); }
+        set_autohide(value) { this.autohide = value; }
+        popup() { this.visible = true; }
+        popdown() { this.visible = false; this.emit('closed'); }
+    }
+    const {AskRenamePopup} = await f.load('app/askRenamePopup.js', {
+        'gi://Gtk?version=4.0': {default: {Popover, Box: Widget, Entry: Widget, Button: Widget, Label: Widget,
+            Align: {END: 1}, PositionType: {LEFT: 0, RIGHT: 1}, Orientation: {VERTICAL: 1},
+            Justification: {CENTER: 0}, AccessibleProperty: {LABEL: 0}}},
+        'gi://GLib': {default: {get_user_special_dir: () => '/desktop', UserDirectory: {DIRECTORY_DESKTOP: 0}}},
+        'gi://Gio': {default: {File: {new_for_commandline_arg: () => ({query_exists: () => false})}}},
+        './signalManager.js': {SignalManager},
+        './desktopIconsUtil.js': {clamp: () => 30, getFileExtensionOffset: () => ({offset: 4})},
+    });
+    let closed = 0;
+    let hidden = 0;
+    const file = {container: new Widget(), fileName: 'file.txt', displayName: 'file.txt', relativeX: 0};
+    const popup = new AskRenamePopup({showPopup() {}, hidePopup() { hidden++; }}, file, false, () => closed++);
+    return {popup, Widget, closed: () => closed, hidden: () => hidden};
+}
+
+test('rename popup survives detachment and reattachment during icon redraw', async () => {
+    const f = await renamePopupFixture();
+    f.popup._textArea.text = 'edited-name.txt';
+    f.popup._textArea.set_position(6);
+    f.popup.updateFileItem(null);
+    assert.equal(f.closed(), 0);
+    assert.equal(f.popup._popover.get_parent(), null);
+    const replacement = {container: new f.Widget(), fileName: 'file.txt'};
+    f.popup.updateFileItem(replacement);
+    assert.equal(f.popup._popover.get_parent(), replacement.container);
+    assert.equal(f.popup._textArea.text, 'edited-name.txt');
+    assert.equal(f.popup._textArea.get_position(), 6);
+    assert.equal(f.popup._popover.autohide, true);
+    assert.equal(f.popup._popover.visible, true);
+    f.popup.closeWindow();
+    assert.equal(f.closed(), 1);
+    assert.equal(f.hidden(), 1);
+    assert.equal(f.popup._popover.get_parent(), null);
+});
+
+test('a detached rename popup closes once when its file disappears', async () => {
+    const f = await renamePopupFixture();
+    f.popup.updateFileItem(null);
+    f.popup.closeWindow();
+    assert.equal(f.closed(), 1);
+    assert.equal(f.hidden(), 1);
+    assert.equal(f.popup._signal_list.length, 0);
 });

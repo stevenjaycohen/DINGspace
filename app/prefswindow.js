@@ -31,7 +31,7 @@ var _ = Gettext.domain('deskspace').gettext;
  * @param {string} schema
  */
 export function getSchema(path, schema) {
-    // The application owns a private schema cache beside app/. The global
+    // The extension owns a private schema cache beside app/. The global
     // source remains a fallback for source-tree development installations.
     let schemaSource;
     let schemaFile = Gio.File.new_for_path(GLib.build_filenamev([path, 'schemas', 'gschemas.compiled']));
@@ -44,9 +44,9 @@ export function getSchema(path, schema) {
         else
             schemaSource = GioSSS.get_default();
     }
-    const schemaObj = schemaSource.lookup(schema, true);
+    const schemaObj = schemaSource?.lookup(schema, true);
     if (!schemaObj)
-        throw new Error(`Schema ${schema} could not be found. Reinstall the Deskspace desktop application.`);
+        throw new Error(`Schema ${schema} could not be found. Reinstall the Deskspace extension.`);
 
 
     return new Gio.Settings({settings_schema: schemaObj});

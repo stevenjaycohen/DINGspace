@@ -1,61 +1,33 @@
 # Deskspace desktop application interface
 
-Deskspace has two independently installable components in this repository:
+Deskspace is one GNOME Shell extension package containing two cooperating processes:
+the Shell frontend and its GTK4 desktop application under `app/`. Install Deskspace from
+GNOME Extensions, disable competing desktop-icons extensions, then enable Deskspace.
+No separate application installer is required.
 
-- The GNOME Shell extension manages workspaces and Shell integration.
-- The GTK application manages desktop surfaces, icons, settings, and file operations.
+## Build and source installation
 
-The extension package does not contain the GTK application. No packages are installed
-automatically. Install the application before enabling the extension.
+`./export-zip.sh --replace` produces only `deskspace@stevenjaycohen.com.zip`.
+`./local_install.sh` builds a staged copy of that same layout and installs it for the
+current user after checking ownership fingerprints. Disable Deskspace first, then log out
+and back in before enabling the update. User data, settings, customized descriptors, and
+previously installed standalone backends are preserved. There are no app-only or
+extension-only Meson modes. A staged build is documented in CONTRIBUTING.md.
 
-## Install the application from source
-
-For a local source installation of both components, run `./local_install.sh` after
-disabling Deskspace. It builds and checks a staged installation before updating files,
-preserves a customized application descriptor, and refuses to overwrite unrecognized
-changes. Obsolete owned files are removed only when their content matches the previous
-installation manifest. Settings in dconf and Desktop files are not removed. No migration
-from other installations is performed. Log out and back in after an update; Shell may
-still have old modules cached.
-
-`./export-zip.sh --replace` builds two independent artifacts:
-
-- `deskspace@stevenjaycohen.com.zip`: the Shell frontend for extensions.gnome.org.
-- `deskspace-desktop.tar.gz`: the desktop application, with `install.py` and a checked
-  payload manifest. Extract it into an empty directory and run `python3 install.py`
-  (default prefix `~/.local`, or pass `--prefix`). Install it before enabling the frontend.
-
-With the project's existing build tools and GTK application runtime dependencies installed:
-
-```bash
-meson setup .build-app --prefix="$HOME/.local" -Dinstall_extension=false -Dinstall_app=true
-meson compile -C .build-app
-meson install -C .build-app
-```
-
-To build only the extension, use a different build directory and
-`-Dinstall_extension=true -Dinstall_app=false`. The default build installs both components.
-The application requires GJS and the GI libraries imported by `app/deskspace.js` and its
-modules; moving it out of the extension does not remove those runtime dependencies.
-
-The single authoritative schema XML remains in `schemas/`. Each component installs its
-own private copy/cache under its data directory, with the same ID and dconf path so all
-controls share the user's existing values. The app additionally owns the global schema
-XML for command-line tools. The frontend metadata declares its schema ID explicitly.
-Only the component being installed compiles its private cache. The frontend ZIP ships
-XML only; GNOME compiles it when installing the ZIP. The app owns its translations and
-icons, and GNOME Extensions preferences loads that app's shared settings UI without
-requiring the desktop process to be running. Installers do not reload system services.
+The extension directory contains `backend.json`, `backendProtocol.js`, `app/`, `schemas/`,
+and `locale/`. The application resolves icons, CSS, thumbnail helpers, translations, and
+schemas relative to its bundled code path. The upload contains schema XML; GNOME Extensions
+compiles its private cache. Source installs compile that cache at installation. Both
+processes retain schema `org.gnome.shell.extensions.deskspace` and dconf path
+`/org/gnome/shell/extensions/deskspace/`, so settings retain their values.
+GNOME Extensions preferences imports `app/prefswindow.js` using the extension path and
+uses the extension's settings, independently of the desktop subprocess.
 
 ## Discovery and compatibility
 
-The application installs `deskspace/backend.json` below its XDG data directory, alongside
-`backendProtocol.js`, `app/`, local schemas, and translations. Its `.desktop` identity is
-installed in the prefix's `share/applications` directory. The extension searches the user
-data directory, then the system XDG data directories, in their normal order. A custom
-prefix must be included in the session's `XDG_DATA_DIRS`.
-
-Interface version **2** requires this manifest:
+Discovery checks only the calling extension's directory. XDG data directories are never
+searched for a backend, even if an obsolete standalone application remains installed.
+Interface version **2** retains the manifest check against partial or mixed updates:
 
 ```json
 {
@@ -65,31 +37,52 @@ Interface version **2** requires this manifest:
 }
 ```
 
-Version 2 identifies the primary desktop window by its **Deskspace** title. Update both
-components together; the compatibility check rejects a mixed installation. The extension
-UUID is `deskspace@stevenjaycohen.com`, the application ID is
-`com.stevenjaycohen.deskspace`, and the schema is `org.gnome.shell.extensions.deskspace`
-at `/org/gnome/shell/extensions/deskspace/`. Secondary-monitor window titles remain
-internal protocol identifiers. Deskspace does not recognize or migrate another identity.
-
-The extension checks the manifest and executable before spawning anything. A broken or
-incompatible higher-priority installation produces an error instead of silently selecting
-another installation. Missing and incompatible applications produce a Shell notification;
-they do not start a retry loop. Install or repair the application, then disable and enable
-Deskspace to retry.
-
-The launch arguments are:
+Version 2 identifies the primary surface by its **Deskspace** title; secondary-monitor
+window titles remain protocol identifiers. The extension UUID remains
+`deskspace@stevenjaycohen.com`. Change `backendProtocol.js` and `backend.json` together
+when changing the interface. The manifest and executable are checked asynchronously
+with cancellation before launching:
 
 ```text
-<data-root>/deskspace/app/deskspace.js -E -P <data-root>/deskspace/app --extension-interface 2
+<extension-path>/app/deskspace.js -E -P <extension-path>/app --extension-interface 2
 ```
 
-The backend checks `--extension-interface` before starting GTK windows. A mismatch exits
-with status **78**, which the extension reports without respawning. Interpreter/executable
-failures (126/127) also stop automatic relaunch, as does a nonzero exit before the backend
-has acknowledged startup or produced its first owned surface. This covers missing runtime
-libraries without repeated launches. Ordinary crashes after successful startup retain the
-existing restart behavior. Interface changes must update both `backendProtocol.js` and `backend.json`.
+The backend checks the interface before starting GTK windows. A mismatch exits with
+status **78**. Interface and interpreter failures (126/127), and nonzero exits before
+startup acknowledgement or the first owned surface, stop automatic relaunch and produce
+a meaningful error. Missing GI runtime libraries therefore do not cause a retry loop.
+Ordinary crashes after successful startup retain the existing bounded restart behavior.
+Disabling cancels discovery/registration and terminates the owned subprocess.
+
+## Application identity
+
+The bundled `com.stevenjaycohen.deskspace.desktop` provides the existing GNOME application
+ID for native Alt-Tab. Before launching, the extension copies it exclusively into the
+user's XDG applications directory. It never overwrites an existing descriptor, including
+a customized standalone descriptor, and never removes a prior backend. Registration
+waits for Shell's application cache before launching GTK, so its first windows have
+the registered identity. Disable cancels this wait; a ten-second timeout reports an
+error without launching or retrying. No root access, desktop-database
+command, background service, or independent application installation is required.
+
+## Upstream packaging reference
+
+Reviewed GTK4 DING's actual implementation:
+
+- [meson.build](https://github.com/X00LA/desktop-icons-ng/blob/main/meson.build) installs
+  `app/`, `utils/`, and `dependencies/` inside the extension.
+- [scripts/export-zip.sh](https://github.com/X00LA/desktop-icons-ng/blob/main/scripts/export-zip.sh)
+  gathers modules, resources, translations, and schema XML into one ZIP, excluding the schema cache.
+- [dingManager.js](https://github.com/X00LA/desktop-icons-ng/blob/main/dingManager.js) launches
+  `this.path/app/adw-ding.js` through a Wayland client, monitors completion, bounds crash
+  restarts, and cancels/signals the process on disable. `extension.js` delegates its lifecycle.
+- [data/meson.build](https://github.com/X00LA/desktop-icons-ng/blob/main/data/meson.build)
+  installs a desktop descriptor outside the extension for source installs and embeds data
+  in a GResource under `app/`. The ZIP exporter gathers the extension payload separately.
+  A separate process therefore does not imply a separate installation package.
+
+Deskspace needs no new vendored dependencies or GResource conversion: its existing ESM
+modules, SVGs, CSS, and gettext files are packaged directly in the unified layout.
 
 ## Wayland and D-Bus
 
@@ -113,6 +106,6 @@ action group at `/com/stevenjaycohen/deskspace/extension/control`:
 - `disableTimer`: acknowledgement that Desktop has started.
 
 The first workspace, multi-monitor geometry, file metadata, icon coordinates, application
-identity, preferences, and file-operation interfaces remain unchanged by this separation.
+identity, preferences, and file-operation interfaces remain unchanged by this packaging transition.
 Disabling the extension cancels pending discovery and terminates its owned application;
-the installed application files remain available for the next enable.
+the bundled application files remain available for the next enable.

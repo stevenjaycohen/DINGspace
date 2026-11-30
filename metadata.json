@@ -1,5 +1,5 @@
 {
-    "description": "The workspace for your Desktop. A spatial desktop on the first GNOME workspace, based on Desktop Icons NG (DING).",
+    "description": "The workspace for your Desktop. A spatial desktop on the first GNOME workspace, based on Desktop Icons NG (DING). Supports clipboard copy, cut, and paste for desktop file operations.",
     "name": "Deskspace",
     "shell-version": [
         "51"

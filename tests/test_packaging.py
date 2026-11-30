@@ -2,6 +2,10 @@
 import importlib.util
 import json
 import os
+import posixpath
+import re
+import shutil
+import zipfile
 from pathlib import Path
 import subprocess
 import sys
@@ -24,18 +28,15 @@ class InstallationTests(unittest.TestCase):
         self.payload, self.prefix = self.root / 'payload', self.root / 'installed'
         self.xml = (REPO / 'schemas/org.gnome.shell.extensions.deskspace.gschema.xml').read_bytes()
         self.files = {
-            installer.APP + 'backend.json': b'{"interface_version":1}',
-            installer.APP + 'app/deskspace.js': b'#!/usr/bin/env -S gjs -m\n',
-            installer.APP + 'schemas/org.gnome.shell.extensions.deskspace.gschema.xml': self.xml,
+            installer.EXTENSION + 'backend.json': b'{"interface_version":1}',
+            installer.EXTENSION + 'app/deskspace.js': b'#!/usr/bin/env -S gjs -m\n',
             installer.EXTENSION + 'metadata.json': b'{"uuid":"deskspace@stevenjaycohen.com"}',
             installer.EXTENSION + 'extension.js': b'// new frontend\n',
             installer.EXTENSION + 'schemas/org.gnome.shell.extensions.deskspace.gschema.xml': self.xml,
-            installer.DESKTOP: (REPO / 'com.stevenjaycohen.deskspace.desktop').read_bytes(),
-            installer.SCHEMA: self.xml,
         }
         for name, data in self.files.items():
             self.write(self.payload, name, data)
-        (self.payload / (installer.APP + 'app/deskspace.js')).chmod(0o755)
+        (self.payload / (installer.EXTENSION + 'app/deskspace.js')).chmod(0o755)
 
     @staticmethod
     def write(root, name, data):
@@ -44,7 +45,7 @@ class InstallationTests(unittest.TestCase):
         path.write_bytes(data)
 
     def manifest(self, components=None):
-        return installer.payload_manifest(self.payload, components or ['app', 'extension'])
+        return installer.payload_manifest(self.payload, components or ['extension'])
 
     def install(self, components=None):
         installer.install(self.payload, self.prefix, self.manifest(components))
@@ -60,20 +61,20 @@ class InstallationTests(unittest.TestCase):
         self.install()
         self.assertEqual((self.prefix / original).read_bytes(), b'original DING')
         self.assertEqual((self.prefix / 'config/dconf/user').read_bytes(), b'existing preferences')
-        self.assertTrue(os.access(self.prefix / (installer.APP + 'app/deskspace.js'), os.X_OK))
-        self.assertTrue((self.prefix / 'share/glib-2.0/schemas/gschemas.compiled').is_file())
+        self.assertTrue(os.access(self.prefix / (installer.EXTENSION + 'app/deskspace.js'), os.X_OK))
+        self.assertTrue((self.prefix / (installer.EXTENSION + 'schemas/gschemas.compiled')).is_file())
         self.assertEqual(json.loads((self.prefix / installer.STATE).read_text())['files'], self.manifest()['files'])
 
     def test_modified_managed_file_aborts_before_any_changes(self):
         self.install()
-        self.write(self.prefix, installer.APP + 'app/deskspace.js', b'my changes')
+        self.write(self.prefix, installer.EXTENSION + 'app/deskspace.js', b'my changes')
         before = self.snapshot()
         with self.assertRaisesRegex(ValueError, 'modified/unrecognized'):
             self.install()
         self.assertEqual(self.snapshot(), before)
 
     def test_obsolete_owned_file_is_removed_on_upgrade(self):
-        name = installer.APP + 'obsolete.js'
+        name = installer.EXTENSION + 'obsolete.js'
         self.write(self.payload, name, b'previous Deskspace file')
         self.install()
         (self.payload / name).unlink()
@@ -81,14 +82,14 @@ class InstallationTests(unittest.TestCase):
         self.assertFalse((self.prefix / name).exists())
 
     def test_customized_application_descriptor_is_preserved(self):
-        self.write(self.prefix, installer.DESKTOP, b'customized identity')
+        self.write(self.prefix, 'share/applications/com.stevenjaycohen.deskspace.desktop', b'customized identity')
         self.install()
-        self.assertEqual((self.prefix / installer.DESKTOP).read_bytes(), b'customized identity')
-        self.assertNotIn(installer.DESKTOP, json.loads((self.prefix / installer.STATE).read_text())['files'])
+        self.assertEqual((self.prefix / 'share/applications/com.stevenjaycohen.deskspace.desktop').read_bytes(), b'customized identity')
+        self.assertNotIn('share/applications/com.stevenjaycohen.deskspace.desktop', json.loads((self.prefix / installer.STATE).read_text())['files'])
 
     def test_changed_payload_fails_integrity_before_writing(self):
         manifest = self.manifest()
-        self.write(self.payload, installer.APP + 'backend.json', b'changed after hashing')
+        self.write(self.payload, installer.EXTENSION + 'backend.json', b'changed after hashing')
         with self.assertRaisesRegex(ValueError, 'integrity'):
             installer.install(self.payload, self.prefix, manifest)
         self.assertFalse(self.prefix.exists())
@@ -96,13 +97,13 @@ class InstallationTests(unittest.TestCase):
     def test_failed_schema_compile_restores_exact_prior_files_and_removes_new_files(self):
         self.install()
         before = self.snapshot()
-        self.write(self.payload, installer.APP + 'backend.json', b'{"interface_version":2}')
-        self.write(self.payload, installer.APP + 'new/deep/file.js', b'new file')
+        self.write(self.payload, installer.EXTENSION + 'backend.json', b'{"interface_version":2}')
+        self.write(self.payload, installer.EXTENSION + 'new/deep/file.js', b'new file')
         with patch.object(installer.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'glib-compile-schemas')):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.install()
         self.assertEqual(self.snapshot(), before)
-        self.assertFalse((self.prefix / (installer.APP + 'new')).exists())
+        self.assertFalse((self.prefix / (installer.EXTENSION + 'new')).exists())
 
     def test_unrecognized_files_are_not_silently_removed(self):
         self.write(self.prefix, installer.EXTENSION + 'my-notes.txt', b'user work')
@@ -110,13 +111,19 @@ class InstallationTests(unittest.TestCase):
             self.install()
         self.assertEqual((self.prefix / (installer.EXTENSION + 'my-notes.txt')).read_bytes(), b'user work')
 
-    def test_app_only_upgrade_leaves_frontend_and_its_ownership_unchanged(self):
+    def test_legacy_standalone_installation_is_left_untouched(self):
+        old_app = 'share/deskspace/app/deskspace.js'
+        self.write(self.prefix, old_app, b'old standalone application')
+        old_extension = installer.EXTENSION + 'extension.js'
+        self.write(self.prefix, old_extension, b'old frontend')
+        old_files = {old_app: installer.digest(b'old standalone application'),
+                     old_extension: installer.digest(b'old frontend')}
+        state = json.dumps({'version': 1, 'files': old_files}).encode()
+        self.write(self.prefix, installer.LEGACY_STATE, state)
         self.install()
-        frontend = self.prefix / (installer.EXTENSION + 'extension.js')
-        before = (frontend.read_bytes(), frontend.stat().st_mtime_ns)
-        self.install(['app'])
-        self.assertEqual((frontend.read_bytes(), frontend.stat().st_mtime_ns), before)
-        self.assertIn(installer.EXTENSION + 'extension.js', json.loads((self.prefix / installer.STATE).read_text())['files'])
+        self.assertEqual((self.prefix / old_app).read_bytes(), b'old standalone application')
+        self.assertEqual((self.prefix / installer.LEGACY_STATE).read_bytes(), state)
+        self.assertEqual((self.prefix / old_extension).read_bytes(), self.files[old_extension])
 
     def test_symlinks_cannot_redirect_installation_writes(self):
         target = self.root / 'other'
@@ -140,6 +147,70 @@ class InstallationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unrecognized'):
             self.install()
         self.assertEqual((self.prefix / installer.STATE).read_bytes(), b'{"version":2,"files":{}}')
+
+
+@unittest.skipUnless(shutil.which('gjs'), 'GJS is required for native Gio checks')
+class ApplicationIdentityTests(unittest.TestCase):
+    def test_registration_is_exclusive_and_cancellable(self):
+        with tempfile.TemporaryDirectory(prefix='.deskspace-test-identity-', dir=REPO) as directory:
+            root = Path(directory)
+            script = root / 'identity.js'
+            script.write_text(
+                'import Gio from "gi://Gio";\n' +
+                f'import {{registerDesktopApplication}} from {json.dumps((REPO / "desktopApplication.js").as_uri())};\n' +
+                f'const root = {json.dumps(str(REPO))};\n' +
+                "await registerDesktopApplication(root, new Gio.Cancellable());\n" +
+                "await registerDesktopApplication(root, new Gio.Cancellable());\n" +
+                "const token = new Gio.Cancellable(); token.cancel();\n" +
+                "let cancelled = false;\n" +
+                "try { await registerDesktopApplication(root, token); } catch { cancelled = true; }\n" +
+                "if (!cancelled) throw new Error('Cancelled registration succeeded');\n")
+            env = dict(os.environ, XDG_DATA_HOME=str(root / 'data'))
+            command = ['gjs', '-m', str(script)]
+            result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            descriptor = root / 'data/applications/com.stevenjaycohen.deskspace.desktop'
+            self.assertEqual(descriptor.read_bytes(), (REPO / descriptor.name).read_bytes())
+            descriptor.write_bytes(b'customized descriptor')
+            result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(descriptor.read_bytes(), b'customized descriptor')
+
+
+class ReleaseArchiveTests(unittest.TestCase):
+    def test_finished_zip_contains_all_runtime_modules_resources_and_translations(self):
+        with zipfile.ZipFile(REPO / f'{installer.UUID}.zip') as archive:
+            self.assertIsNone(archive.testzip())
+            names = set(archive.namelist())
+            for path in (REPO / 'app').rglob('*'):
+                if path.is_file() and path.name != 'meson.build':
+                    self.assertIn(path.relative_to(REPO).as_posix(), names)
+            for name in ['metadata.json', 'extension.js', 'prefs.js', 'desktopApplication.js',
+                         'backendProtocol.js', 'backend.json', 'COPYING', 'README.md',
+                         'com.stevenjaycohen.deskspace.desktop',
+                         'schemas/org.gnome.shell.extensions.deskspace.gschema.xml']:
+                self.assertIn(name, names)
+            languages = (REPO / 'po/LINGUAS').read_text().split()
+            for language in languages:
+                self.assertIn(f'locale/{language}/LC_MESSAGES/deskspace.mo', names)
+            for name in names:
+                self.assertNotIn('gschemas.compiled', name)
+                self.assertFalse(name.startswith(('tests/', 'tools/', 'node_modules/', 'packaging/')))
+                self.assertFalse(name.endswith(('.py', '.tar.gz', '.po', '.pot', '.sh')))
+                if name.endswith('.js'):
+                    # Every static relative ESM import must resolve inside the archive.
+                    code = archive.read(name).decode()
+                    for dependency in re.findall(r"from ['\"](\.[^'\"]+)['\"]", code):
+                        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), dependency))
+                        self.assertIn(resolved, names, f'{name}: {dependency}')
+            for name in ['app/deskspace.js', 'app/createThumbnail.js']:
+                self.assertEqual((archive.getinfo(name).external_attr >> 16) & 0o777, 0o755)
+
+    def test_archive_runtime_sources_match_the_checkout(self):
+        with zipfile.ZipFile(REPO / f'{installer.UUID}.zip') as archive:
+            for name in archive.namelist():
+                if name.endswith(('.js', '.json', '.xml', '.css', '.svg', '.desktop')):
+                    self.assertEqual(archive.read(name), (REPO / name).read_bytes(), name)
 
 
 if __name__ == '__main__':

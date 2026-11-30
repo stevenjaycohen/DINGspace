@@ -383,9 +383,6 @@ export class MaximizeWorkspaceBehavior {
         }
     }
 
-    window_manager_switch_workspace() {
-    }
-
     enable() {
         this._mutterSettings = new Gio.Settings({schema_id: 'org.gnome.mutter'});
         this._startupComplete = false;
@@ -432,9 +429,6 @@ export class MaximizeWorkspaceBehavior {
             },
             'size-changed', (_, act) => {
                 this.window_manager_size_changed(act);
-            },
-            'switch-workspace', () => {
-                this.window_manager_switch_workspace();
             },
             'map', (_, act) => {
                 this.window_manager_map(act);

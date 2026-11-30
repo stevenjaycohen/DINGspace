@@ -5,7 +5,7 @@ See [README.md](README.md) for the user guide. This document covers installation
 ## Install from source
 
 With the build and runtime dependencies below installed, run these commands from this
-repository. The installer builds and installs both components for your user account:
+repository. The installer builds and installs the unified extension for your user account:
 
 ```bash
 gnome-extensions disable deskspace@stevenjaycohen.com
@@ -19,8 +19,7 @@ and Desktop files, refuses unrecognized changes, and removes obsolete files only
 they belong to its own installation manifest. It does not migrate other installations.
 
 Deskspace's settings are separate from DING's; saved icon positions remain shared file
-metadata. See [the component interface guide](BACKEND_INTERFACE.md) for app-only and
-extension-only installations, discovery paths, and compatibility checks.
+metadata. See [the process interface guide](BACKEND_INTERFACE.md) for bundled paths and compatibility checks.
 
 ## Runtime requirements
 
@@ -32,11 +31,10 @@ extension-only installations, discovery paths, and compatibility checks.
 
 ## How it works
 
-Deskspace has a separately installed GTK4 desktop application and a GNOME Shell
-extension. Unlike DING's standard desktop window behavior, Deskspace uses native
+Deskspace bundles a GTK4 desktop application inside its GNOME Shell extension. Unlike DING's standard desktop window behavior, Deskspace uses native
 workspace membership for its desktop surfaces so they stay on workspace 1. GNOME Shell
 manages the workspace, Alt-Tab, and Overview interactions; the GTK application provides
-the icons and file operations. The extension ZIP contains no GTK application code.
+the icons and file operations. The application runs in a separate authenticated Wayland subprocess.
 
 The extension checks that desktop windows belong to its own Wayland client. On multi-monitor setups, it hides secondary desktop surfaces when you leave workspace 1 and restores them when you return.
 
@@ -90,33 +88,38 @@ To build a ZIP for [extensions.gnome.org](https://extensions.gnome.org/upload/),
 ./export-zip.sh --replace
 ```
 
-This builds two archives, kept in the repository alongside the source:
+This produces one archive, `deskspace@stevenjaycohen.com.zip`, containing the Shell
+modules, `app/`, resources, local schema XML, translations, license, and documentation.
+`--replace` replaces the previous ZIP only after the staged build succeeds. Without it,
+the exporter refuses to overwrite an archive. Publishing is a separate step.
 
-- `deskspace@stevenjaycohen.com.zip`: the Shell extension for GNOME Extensions.
-- `deskspace-desktop.tar.gz`: the independently installable desktop application.
+The upload ZIP excludes `gschemas.compiled`, build scripts, installers, and test dependencies.
+GNOME Extensions compiles its schema on installation. Source installation uses the same
+extension directory layout and compiles the private cache. Both processes use the same
+schema ID and dconf path, preserving existing preference values. No system schema install
+is needed. The source installer checks hashes, preserves user work, and rolls back failures.
+It can reuse extension fingerprints from the old split installer while leaving the old
+standalone application, schema, descriptor, and installation manifest untouched.
 
-Rebuild both before a release. `--replace` replaces the previous archives after building
-both successfully; without it, the exporter refuses to overwrite them. The builder uses
-its own temporary staging directory. Committing or publishing artifacts is a separate step.
-
-It includes the GSettings schema XML without the local build's `gschemas.compiled` cache.
-
-The `app/` JavaScript files ship only in the application archive. `extension.js` discovers
-the installed application and launches its `app/deskspace.js` as an authenticated Wayland
-subprocess. GNOME Extensions preferences loads the application's shared settings UI without
-needing the desktop process to run. No installer or application payload is included in
-the extension ZIP.
+The native runner tests the current release ZIP, so rebuild it before native tests.
+GNOME Extensions preferences imports the bundled two-column settings UI without requiring
+the desktop process to run. All application JS modules are installed through `app/meson.build`;
+translations live in extension-local `locale/`, icons and CSS under `app/`.
 
 ## Application identity
 
-The desktop application installer owns `com.stevenjaycohen.deskspace.desktop`, so GNOME
-can identify Deskspace in Alt-Tab. The extension does not create application descriptors.
-The checked installer preserves customized descriptors. Disabling the extension stops
-its desktop process but leaves the application installed for the next enable.
+Before spawning the desktop, Deskspace registers the bundled
+`com.stevenjaycohen.deskspace.desktop` in the user's XDG applications directory using an
+exclusive copy. Existing descriptors are preserved byte for byte. This provides native
+Alt-Tab identity on a fresh ZIP installation without a system-wide installation or D-Bus
+activation. The launcher waits for Shell's application cache to notice the descriptor;
+this wait is cancellable and bounded. The descriptor enables the extension; it never starts a detached desktop.
+Disabling stops the owned subprocess and leaves the descriptor for the next enable.
+Preferences do not register an application or launch a desktop process.
 
 ## Review notes
 
-The frontend and desktop application share interface version 2. Metadata deliberately
+The bundled frontend and desktop application share interface version 2. Metadata deliberately
 omits an upload version; GNOME Extensions assigns its numeric version on upload.
 Application modules use ES imports; Shell event emitters and owned resources are cleaned
 up during disable. The private integration probe is test code and is not packaged.

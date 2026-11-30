@@ -1,11 +1,4 @@
-#!/bin/bash
-
-PREFIX=/usr
-
-sudo rm -rf ${PREFIX}/share/gnome-shell/extensions/deskspace@stevenjaycohen.com/*
-rm -rf .build
-mkdir .build
-meson setup --prefix=${PREFIX} .build
-ninja -C .build
-sudo ninja -C .build install
-rm -rf .build
+#!/usr/bin/env bash
+set -euo pipefail
+SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec python3 "${SOURCE_DIR}/packaging/installer.py" --source "${SOURCE_DIR}" --prefix=/usr "$@"

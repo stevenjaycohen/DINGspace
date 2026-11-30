@@ -1,24 +1,21 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Build the frontend ZIP and separately installable desktop application archive."""
+"""Build the complete Deskspace GNOME Extensions ZIP."""
 import argparse
-import json
 from pathlib import Path
 import shutil
 import sys
-import tarfile
 import tempfile
 import zipfile
 
 sys.dont_write_bytecode = True
-from installer import UUID, build, payload_manifest
+from installer import UUID, build
 
 
 def artifacts(source, output, replace=False):
     output.mkdir(parents=True, exist_ok=True)
     frontend = output / f'{UUID}.zip'
-    application = output / 'deskspace-desktop.tar.gz'
-    if not replace and any(path.exists() for path in (frontend, application)):
+    if not replace and frontend.exists():
         raise ValueError('An archive already exists; use --replace to rebuild it.')
     with tempfile.TemporaryDirectory(prefix='.deskspace-release-', dir=source) as directory:
         workspace = Path(directory)
@@ -32,23 +29,9 @@ def artifacts(source, output, replace=False):
         with zipfile.ZipFile(zipped, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             for name, path in sorted(files.items()):
                 archive.write(path, name)
-        manifest = payload_manifest(payload, ['app'])
-        manifest_path = workspace / 'payload.json'
-        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-        tarred = workspace / application.name
-        with tarfile.open(tarred, 'w:gz') as archive:
-            for name in sorted(manifest['files']):
-                archive.add(payload / name, arcname=name, recursive=False)
-            for path, name in [(manifest_path, 'payload.json'),
-                               (source / 'packaging/installer.py', 'install.py'),
-                               (source / 'COPYING', 'COPYING'),
-                               (source / 'BACKEND_INTERFACE.md', 'BACKEND_INTERFACE.md')]:
-                archive.add(path, arcname=name, recursive=False)
-        # Both builds finish before replacing either existing upload artifact.
-        previous = {path: path.read_bytes() if path.exists() else None for path in (frontend, application)}
+        previous = {path: path.read_bytes() if path.exists() else None for path in (frontend,)}
         try:
             shutil.copyfile(zipped, frontend)
-            shutil.copyfile(tarred, application)
         except OSError:
             for path, data in previous.items():
                 if data is None:
@@ -57,7 +40,7 @@ def artifacts(source, output, replace=False):
                 else:
                     path.write_bytes(data)
             raise
-    return frontend, application
+    return (frontend,)
 
 
 def main():

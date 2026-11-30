@@ -13,11 +13,9 @@ import sys
 import tempfile
 
 UUID = 'deskspace@stevenjaycohen.com'
-APP = 'share/deskspace/'
 EXTENSION = f'share/gnome-shell/extensions/{UUID}/'
-DESKTOP = 'share/applications/com.stevenjaycohen.deskspace.desktop'
-SCHEMA = 'share/glib-2.0/schemas/org.gnome.shell.extensions.deskspace.gschema.xml'
-STATE = APP + 'install-manifest.json'
+STATE = 'share/deskspace-install/install-manifest.json'
+LEGACY_STATE = 'share/deskspace/install-manifest.json'
 
 
 def digest(data):
@@ -30,8 +28,6 @@ def component(name):
         raise ValueError(f'Invalid payload path: {name}')
     if name.startswith(EXTENSION):
         return 'extension'
-    if name.startswith(APP) or name in (DESKTOP, SCHEMA):
-        return 'app'
     raise ValueError(f'File is outside Deskspace: {name}')
 
 
@@ -71,7 +67,7 @@ def build(source, workspace):
 def install(payload, prefix, manifest):
     prefix = prefix.absolute()
     selected = set(manifest['components'])
-    if manifest.get('version') != 1 or not selected or not selected <= {'app', 'extension'}:
+    if manifest.get('version') != 1 or selected != {'extension'}:
         raise ValueError('Unsupported installation payload')
     incoming = manifest['files']
     for name, expected in incoming.items():
@@ -92,6 +88,15 @@ def install(payload, prefix, manifest):
 
     state_path = checked_path(prefix, STATE)
     previous_state = json.loads(state_path.read_text()) if state_path.exists() else {'version': 1, 'files': {}}
+    if not state_path.exists():
+        legacy = checked_path(prefix, LEGACY_STATE)
+        if legacy.exists():
+            old = json.loads(legacy.read_text())
+            if old.get('version') != 1 or not isinstance(old.get('files'), dict):
+                raise ValueError('Unrecognized legacy installation manifest; no files were changed.')
+            # Reuse only extension ownership; leave the old standalone payload intact.
+            previous_state['files'] = {name: value for name, value in old['files'].items()
+                                       if name.startswith(EXTENSION)}
     if previous_state.get('version') != 1 or not isinstance(previous_state.get('files'), dict):
         raise ValueError('Unrecognized existing installation manifest; no files were changed.')
     previous = previous_state['files']
@@ -100,7 +105,7 @@ def install(payload, prefix, manifest):
     for name in previous:
         component(name)
     candidates = set(incoming) | {name for name in previous if component(name) in selected}
-    for base in [APP, EXTENSION]:
+    for base in [EXTENSION]:
         if component(base.rstrip('/') + '/placeholder') not in selected:
             continue
         root = checked_path(prefix, base.rstrip('/'))
@@ -111,7 +116,6 @@ def install(payload, prefix, manifest):
                 if path.is_file() and path != state_path:
                     candidates.add(path.relative_to(prefix).as_posix())
 
-    preserved = set()
     for name in sorted(candidates):
         component(name)
         path = checked_path(prefix, name)
@@ -119,10 +123,6 @@ def install(payload, prefix, manifest):
             continue
         actual = digest(path.read_bytes())
         allowed = {incoming.get(name), previous.get(name)}
-        if name == DESKTOP and actual not in allowed:
-            preserved.add(name)
-            print(f'Preserving customized application identity: {path}')
-            continue
         if name.endswith('/schemas/gschemas.compiled'):
             xml = name.rsplit('/', 1)[0] + '/org.gnome.shell.extensions.deskspace.gschema.xml'
             xml_path = checked_path(prefix, xml)
@@ -134,14 +134,14 @@ def install(payload, prefix, manifest):
 
     changes = {name: (checked_path(payload, name).read_bytes(),
                       checked_path(payload, name).stat().st_mode & 0o777)
-               for name in incoming if name not in preserved}
-    for name in candidates - set(incoming) - preserved:
+               for name in incoming}
+    for name in candidates - set(incoming):
         if (prefix / name).exists():
             changes[name] = None
     owned = {name: value for name, value in previous.items() if component(name) not in selected}
-    owned.update({name: value for name, value in incoming.items() if name not in preserved})
+    owned.update({name: value for name, value in incoming.items()})
     changes[STATE] = ((json.dumps({'version': 1, 'files': owned}, indent=2, sort_keys=True) + '\n').encode(), 0o644)
-    global_cache = 'share/glib-2.0/schemas/gschemas.compiled'
+    local_cache = EXTENSION + 'schemas/gschemas.compiled'
     snapshots, created = {}, []
 
     def parents(path):
@@ -159,8 +159,8 @@ def install(payload, prefix, manifest):
 
     for name in changes:
         remember(name)
-    if 'app' in selected:
-        remember(global_cache)
+    if local_cache not in snapshots:
+        remember(local_cache)
     try:
         for name, content in changes.items():
             path = prefix / name
@@ -170,8 +170,7 @@ def install(payload, prefix, manifest):
                 parents(path.parent)
                 path.write_bytes(content[0])
                 path.chmod(content[1])
-        if 'app' in selected:
-            subprocess.run(['glib-compile-schemas', str(prefix / 'share/glib-2.0/schemas')], check=True)
+        subprocess.run(['glib-compile-schemas', str(prefix / EXTENSION / 'schemas')], check=True)
     except BaseException:
         for name, snapshot in reversed(list(snapshots.items())):
             path = prefix / name
@@ -199,17 +198,14 @@ def install(payload, prefix, manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prefix', type=Path, default=Path.home() / '.local')
-    parser.add_argument('--source', type=Path)
-    parser.add_argument('--payload', type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument('--source', type=Path, default=Path(__file__).resolve().parent.parent)
     args = parser.parse_args()
-    if args.source:
-        source = args.source.resolve()
-        with tempfile.TemporaryDirectory(prefix='.deskspace-install-', dir=source) as directory:
-            payload = build(source, Path(directory))
-            manifest = payload_manifest(payload, ['app', 'extension'])
-            install(payload, args.prefix, manifest)
-    else:
-        install(args.payload, args.prefix, json.loads((args.payload / 'payload.json').read_text()))
+    source = args.source.resolve()
+    with tempfile.TemporaryDirectory(prefix='.deskspace-install-', dir=source) as directory:
+        payload = build(source, Path(directory))
+        manifest = payload_manifest(payload, ['extension'])
+        install(payload, args.prefix, manifest)
+
 
 
 if __name__ == '__main__':

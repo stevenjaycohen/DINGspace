@@ -19,7 +19,9 @@
 'use strict';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -30,8 +32,54 @@ import * as EmulateX11 from './emulateX11WindowType.js';
 import * as VisibleArea from './visibleArea.js';
 import {WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
-import {findDesktopApplication} from './desktopApplication.js';
-import {BACKEND_INCOMPATIBLE_EXIT_STATUS} from './backendProtocol.js';
+import {findDesktopApplication, registerDesktopApplication} from './desktopApplication.js';
+import {BACKEND_APPLICATION_ID, BACKEND_INCOMPATIBLE_EXIT_STATUS} from './backendProtocol.js';
+
+/**
+ * Copying the descriptor finishes before Shell's app cache notices it. Wait for
+ * that cache so GTK's first windows get their real identity, rather than window:1.
+ * The enable-cycle token also removes these temporary handlers on disable.
+ */
+function waitForDesktopIdentity(appSystem, cancellable) {
+    return new Promise((resolve, reject) => {
+        if (cancellable.is_cancelled()) {
+            reject(new Error('Deskspace application registration was cancelled.'));
+            return;
+        }
+        const desktopId = `${BACKEND_APPLICATION_ID}.desktop`;
+        if (appSystem.lookup_app(desktopId)) {
+            resolve();
+            return;
+        }
+        let installedId = 0;
+        let cancelledId = 0;
+        let timeoutId = 0;
+        const finish = error => {
+            appSystem.disconnect(installedId);
+            GObject.signal_handler_disconnect(cancellable, cancelledId);
+            if (timeoutId)
+                GLib.source_remove(timeoutId);
+            if (error)
+                reject(error);
+            else
+                resolve();
+        };
+        installedId = appSystem.connect('installed-changed', () => {
+            if (appSystem.lookup_app(desktopId))
+                finish();
+        });
+        // Use the GObject signal API: Gio.Cancellable.disconnect() can block
+        // when called from inside its own cancellation callback.
+        cancelledId = GObject.Object.prototype.connect.call(cancellable, 'cancelled', () => {
+            finish(new Error('Deskspace application registration was cancelled.'));
+        });
+        timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10000, () => {
+            timeoutId = 0;
+            finish(new Error('Shell could not register Deskspace’s application identity. Turn Deskspace off and on to retry.'));
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+}
 
 /**
  * Owns the Shell controllers and desktop subprocess for each enable cycle.
@@ -337,7 +385,11 @@ export default class Deskspace extends Extension {
      */
     launchDesktop() {
         const cancellable = this.data.launchCancellable;
-        findDesktopApplication(cancellable).then(application => {
+        findDesktopApplication(this.path, cancellable).then(async application => {
+            if (cancellable.is_cancelled())
+                return;
+            await registerDesktopApplication(this.path, cancellable);
+            await waitForDesktopIdentity(Shell.AppSystem.get_default(), cancellable);
             if (!cancellable.is_cancelled())
                 this._launchDesktopProcess(application);
         }).catch(error => {
@@ -360,7 +412,7 @@ export default class Deskspace extends Extension {
                 (!ready && status !== null && status !== 0)) {
                 this.data.x11Manager.setWaylandClient(null);
                 Main.notifyError('Deskspace desktop application needs attention',
-                    'Reinstall a compatible Deskspace desktop application and its runtime dependencies, then turn Deskspace off and on.');
+                    'Reinstall the Deskspace extension and check its runtime dependencies, then turn Deskspace off and on.');
                 return;
             }
             const delta = GLib.get_monotonic_time() - launchTime;
@@ -373,7 +425,7 @@ export default class Deskspace extends Extension {
             this.data.currentProcess = null;
             this.data.x11Manager.setWaylandClient(null);
             Main.notifyError('Deskspace desktop application could not start',
-                'Check the desktop application installation and runtime dependencies, then turn Deskspace off and on.');
+                'Check the Deskspace extension installation and runtime dependencies, then turn Deskspace off and on.');
             return;
         }
         this.data.x11Manager.setWaylandClient(this.data.currentProcess);
