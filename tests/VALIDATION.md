@@ -1,5 +1,39 @@
 # Packaging and integration validation — 2026-11-29
 
+## Daily-use lifecycle logging
+
+With `debug-logging` enabled, unexpected desktop-process exits write one journal warning with the exit status
+or terminating signal, elapsed runtime, startup readiness, and whether/when Shell will
+restart the process. The six-second startup watchdog also logs why it forces an exit.
+The switch defaults to false and takes effect immediately. Intentional shutdowns
+stay quiet even with logging enabled. Restart policy and startup timing are unchanged.
+No file names, desktop contents, or file-operation details are added to these messages.
+
+Verification for this logging change: 117/117 JavaScript regression tests and 17/17
+Python packaging tests passed; syntax checks passed for 44 tracked JavaScript files
+(including the CommonJS test suite) and six Python files. The ZIP was rebuilt with
+`./export-zip.sh --replace`; archive/source parity checks and `git diff --check` passed.
+Focused assertions cover both restart delays, watchdog signal reporting, stopped
+startup retries, silence after intentional shutdown, and switching diagnostics on
+after launch. Native GNOME integration
+and live-session journal checks were not rerun for this change. These results do not
+mean the new code is loaded in a running Shell session. A private, memory-backed
+GSettings check verifies that a fresh installation defaults to false and can be
+toggled to true.
+
+The tested source layout was then installed locally with `./local_install.sh` after
+disabling Deskspace. The installed `debug-logging` value was verified as false, set
+to true for this user's trial, and read back as true. The packaged default remains
+false. A logout/login and re-enable are required to load the updated Shell code;
+no live-session crash or watchdog was deliberately triggered.
+
+During normal use, note the time when something goes wrong. After installing the
+updated extension and enabling diagnostics as described in CONTRIBUTING.md, inspect nearby journal entries with
+`journalctl --user --since '10 minutes ago' --grep='Deskspace' --no-pager`.
+Include the exit/timeout messages and surrounding existing application output when
+reporting a failure. Before sharing logs, check that surrounding output doesn't
+include private paths or file names.
+
 ## Release stabilization
 
 Two startup deficiencies were reproduced and corrected:

@@ -404,20 +404,27 @@ export default class Deskspace extends Extension {
         const {argv} = application;
 
         const launchTime = GLib.get_monotonic_time();
-        const process = new LaunchSubprocess(0, 'Deskspace', (status, ready) => {
+        const process = new LaunchSubprocess(0, 'Deskspace', (status, ready, signal) => {
             if (this.data.currentProcess !== process)
                 return;
             this.data.currentProcess = null;
-            if ([BACKEND_INCOMPATIBLE_EXIT_STATUS, 126, 127].includes(status) || !ready) {
+            const delta = GLib.get_monotonic_time() - launchTime;
+            const reloadTime = delta < 1000000 ? 1000 : 1;
+            const stopRelaunch = [BACKEND_INCOMPATIBLE_EXIT_STATUS, 126, 127].includes(status) || !ready;
+            const reason = status !== null ? `exit status ${status}` : `signal ${signal}`;
+            if (this.data.settings?.get_boolean('debug-logging')) {
+                console.warn(`Deskspace: desktop process exited: ${reason}; uptime=${(delta / 1000000).toFixed(3)}s; startupReady=${ready}; ` +
+                    (stopRelaunch ? 'automatic restart stopped.' : `restarting in ${reloadTime}ms.`));
+            }
+            if (stopRelaunch) {
                 this.data.x11Manager.setWaylandClient(null);
                 Main.notifyError('Deskspace desktop application needs attention',
                     (!ready ? 'The Deskspace desktop process stopped before completing startup. ' : '') +
                     'Reinstall the Deskspace extension and check its runtime dependencies, then turn Deskspace off and on.');
                 return;
             }
-            const delta = GLib.get_monotonic_time() - launchTime;
-            this.doRelaunch(delta < 1000000 ? 1000 : 1);
-        });
+            this.doRelaunch(reloadTime);
+        }, this.data.settings);
         this.data.currentProcess = process;
         this.data.currentProcess.set_cwd(GLib.get_home_dir());
         if (this.data.currentProcess.spawnv(argv) === null) {
@@ -442,9 +449,10 @@ export default class Deskspace extends Extension {
  * signalling the process; an intentional stop must not call the restart handler.
  */
 class LaunchSubprocess {
-    constructor(flags, processId, onExit) {
+    constructor(flags, processId, onExit, settings = null) {
         this._process_id = processId;
         this._onExit = onExit;
+        this._settings = settings;
         this.cancellable = new Gio.Cancellable();
         this._launcher = new Gio.SubprocessLauncher({flags: flags | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE});
         this.subprocess = null;
@@ -484,19 +492,22 @@ class LaunchSubprocess {
                     return;
                 const onExit = this._onExit;
                 const status = process.get_if_exited() ? process.get_exit_status() : null;
+                const signal = status === null ? process.get_term_sig() : null;
                 const ready = this._waiting_for_windows === 0;
                 this.subprocess = null;
                 this.destroy();
-                onExit(status, ready);
+                onExit(status, ready, signal);
             });
             if (Main.layoutManager.monitors.length !== 0) {
                 // Give GTK six seconds to acknowledge startup or expose an owned window;
-                // otherwise force an exit and let the normal restart path handle it.
+                // otherwise force an exit so the owner can report the failed startup.
                 // Secondary GTK surfaces can stay unmapped away from workspace 1;
                 // don't wait for a mapped surface on every monitor.
                 this._waiting_for_windows = 1;
                 this._launch_timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 6000, () => {
                     this._launch_timer = 0;
+                    if (this._settings?.get_boolean('debug-logging'))
+                        console.warn(`${this._process_id}: startup watchdog timed out after 6 seconds; terminating the desktop process because startup was not acknowledged.`);
                     this.subprocess.force_exit();
                     return false;
                 });
@@ -520,6 +531,7 @@ class LaunchSubprocess {
     destroy() {
         this.cancel_timer();
         this._onExit = null;
+        this._settings = null;
         if (this.cancellable) {
             this.cancellable.cancel();
             this.cancellable = null;

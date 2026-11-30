@@ -38,7 +38,7 @@ class Cancellable {
     is_cancelled() { return this.cancelled; }
 }
 
-async function fixture(activeIndex = 1) {
+async function fixture(activeIndex = 1, logConsole = console) {
     const workspaces = [{id: 0}, {id: 1}, {id: 2}];
     const manager = Object.assign(new Signals(), {
         active: workspaces[activeIndex],
@@ -75,7 +75,7 @@ async function fixture(activeIndex = 1) {
         wm: {keepWorkspaceAlive: (workspace, duration) => held.push({workspace, duration})},
     };
     const context = vm.createContext({
-        console, print: console.log, TextDecoder, TextEncoder,
+        console: logConsole, print: logConsole.log, TextDecoder, TextEncoder,
         global: {workspace_manager: manager, display, window_manager: windowManager, window_group: windowGroup, stage,
             get_window_actors: () => [...actors], get_current_time: () => 123},
         setTimeout: (fn, delay) => GLib.timeout_add(0, delay, fn),
@@ -1790,8 +1790,13 @@ test('re-enable cannot revive a launch awaiting the previous application discove
     assert.equal(launches, 1, 'only the new enable cycle may launch');
 });
 
-async function subprocessFixture(exitStatus = 0) {
-    const f = await fixture();
+async function subprocessFixture(exitStatus = 0, logging = false) {
+    const warnings = [];
+    const settings = {get_boolean: key => {
+        assert.equal(key, 'debug-logging');
+        return logging;
+    }};
+    const f = await fixture(1, {...console, warn: message => warnings.push(message)});
     const notifications = [];
     f.Main.notifyError = (...args) => notifications.push(args);
     const reads = [];
@@ -1815,6 +1820,7 @@ async function subprocessFixture(exitStatus = 0) {
         wait_finish(result) { if (result.error) throw result.error; return true; },
         get_if_exited: () => true,
         get_exit_status: () => exitStatus,
+        get_term_sig: () => 9,
         send_signal: signal => signals.push(signal),
         force_exit: () => signals.push('force'),
     };
@@ -1836,9 +1842,10 @@ async function subprocessFixture(exitStatus = 0) {
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
     }, '\nexport {LaunchSubprocess};\n');
-    const wrapper = new LaunchSubprocess(0, 'test', () => exits++);
+    const wrapper = new LaunchSubprocess(0, 'test', () => exits++, settings);
     wrapper.spawnv(['desktop']);
-    return {...f, wrapper, process, stream, reads, signals, ExtensionClass, notifications,
+    return {...f, wrapper, process, stream, reads, signals, ExtensionClass, notifications, warnings, settings,
+        setLogging(value) { logging = value; },
         setSpawnError(error) { spawnError = error; },
         closes: () => closes, exits: () => exits,
         completeRead(line) {
@@ -1861,7 +1868,7 @@ test('subprocess EOF closes its pipe instead of scheduling another read', async 
 });
 
 test('subprocess destroy cancels wait/read/watchdog and prevents relaunch', async () => {
-    const f = await subprocessFixture();
+    const f = await subprocessFixture(0, true);
     assert.equal(f.timers.size, 1);
     f.wrapper.destroy();
     assert.equal(f.timers.size, 0);
@@ -1872,6 +1879,8 @@ test('subprocess destroy cancels wait/read/watchdog and prevents relaunch', asyn
     assert.equal(f.exits(), 0);
     assert.equal(f.wrapper.subprocess, null);
     assert.equal(f.wrapper._waylandClient, null);
+    f.flush();
+    assert.deepEqual(f.warnings, [], 'intentional shutdown must not report a crash or timeout');
 });
 
 test('natural subprocess exit releases resources and invokes its owner once', async () => {
@@ -2901,6 +2910,74 @@ test('a startup watchdog kill or clean exit before readiness reports failure wit
         assert.equal(f.timers.size, 1);
         assert.equal(f.notifications.length, 1);
         for (const id of [...f.timers.keys()]) f.GLib.source_remove(id);
+        while (f.reads.length) f.completeRead(null);
+    }
+});
+
+test('unexpected exits log status, runtime, readiness and the actual restart delay', async () => {
+    for (const [uptime, delay] of [[2500000, 1], [500000, 1000]]) {
+        const f = await subprocessFixture(23, true);
+        f.wrapper.destroy();
+        let now = 1000000;
+        f.GLib.get_monotonic_time = () => now;
+        f.GLib.get_home_dir = () => '/home/test';
+        const extension = new f.ExtensionClass({});
+        extension.data.settings = f.settings;
+        extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient() {}};
+        extension._launchDesktopProcess({argv: ['/installed/app/deskspace.js', '-E']});
+        assert.ok(extension.data.currentProcess.query_window_belongs_to({}));
+        now += uptime;
+        f.completeWait();
+        assert.deepEqual(f.warnings, [
+            `Deskspace: desktop process exited: exit status 23; uptime=${(uptime / 1000000).toFixed(3)}s; startupReady=true; restarting in ${delay}ms.`,
+        ]);
+        assert.equal(f.timers.size, 1);
+        for (const id of [...f.timers.keys()]) f.GLib.source_remove(id);
+        while (f.reads.length) f.completeRead(null);
+    }
+});
+
+test('watchdog logs the timeout and terminating signal without promising a restart', async () => {
+    const f = await subprocessFixture(0, true);
+    f.wrapper.destroy();
+    let now = 1000000;
+    f.GLib.get_monotonic_time = () => now;
+    f.GLib.get_home_dir = () => '/home/test';
+    const extension = new f.ExtensionClass({});
+    extension.data.settings = f.settings;
+    extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient() {}};
+    extension._launchDesktopProcess({argv: ['/installed/app/deskspace.js', '-E']});
+    f.flush();
+    assert.match(f.warnings[0], /Deskspace: startup watchdog timed out after 6 seconds/);
+    assert.ok(f.signals.includes('force'));
+    f.process.get_if_exited = () => false;
+    now += 6000000;
+    f.completeWait();
+    assert.equal(f.warnings.length, 2);
+    assert.equal(f.warnings[1], 'Deskspace: desktop process exited: signal 9; uptime=6.000s; startupReady=false; automatic restart stopped.');
+    assert.equal(f.timers.size, 0);
+    assert.equal(f.notifications.length, 1);
+    while (f.reads.length) f.completeRead(null);
+});
+
+test('lifecycle diagnostics stay off by default and respond to a runtime switch', async () => {
+    for (const enabled of [false, true]) {
+        const f = await subprocessFixture();
+        f.wrapper.destroy();
+        f.GLib.get_monotonic_time = () => 1000000;
+        f.GLib.get_home_dir = () => '/home/test';
+        const extension = new f.ExtensionClass({});
+        extension.data.settings = f.settings;
+        extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient() {}};
+        extension._launchDesktopProcess({argv: ['/installed/app/deskspace.js', '-E']});
+        // Toggle after launch: neither message may use a cached setting.
+        f.setLogging(enabled);
+        f.flush();
+        f.process.get_if_exited = () => false;
+        f.completeWait();
+        assert.equal(f.warnings.length, enabled ? 2 : 0);
+        assert.equal(f.notifications.length, 1, 'startup errors remain visible with diagnostics off');
+        assert.equal(f.timers.size, 0);
         while (f.reads.length) f.completeRead(null);
     }
 });

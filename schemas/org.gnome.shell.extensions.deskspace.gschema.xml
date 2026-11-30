@@ -20,6 +20,11 @@
         <value value="5" nick="SIZE"/>
     </enum>
     <schema path="/org/gnome/shell/extensions/deskspace/" id="org.gnome.shell.extensions.deskspace">
+    <key type="b" name="debug-logging">
+        <default>false</default>
+        <summary>Log desktop lifecycle diagnostics</summary>
+        <description>Log unexpected desktop process exits and startup watchdog timeouts to the journal when troubleshooting. Changes take effect immediately.</description>
+    </key>
     <key type="b" name="start-on-desktop">
         <default>true</default>
         <summary>Start on Deskspace</summary>

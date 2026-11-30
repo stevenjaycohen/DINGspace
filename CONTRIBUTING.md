@@ -106,6 +106,20 @@ GNOME Extensions preferences imports the bundled two-column settings UI without 
 the desktop process to run. All application JS modules are installed through `app/meson.build`;
 translations live in extension-local `locale/`, icons and CSS under `app/`.
 
+## Lifecycle diagnostics
+
+Extra desktop exit and startup-timeout messages are off by default. To enable them
+for troubleshooting your local installation, run:
+
+```bash
+gsettings --schemadir "$HOME/.local/share/gnome-shell/extensions/deskspace@stevenjaycohen.com/schemas" set org.gnome.shell.extensions.deskspace debug-logging true
+journalctl --user --since '10 minutes ago' --grep='Deskspace' --no-pager
+```
+
+Set `debug-logging` to `false` with the same command to turn them off. Changes take
+effect immediately. This switch controls the extra lifecycle diagnostics; existing
+error reporting and application output remain available. It doesn't create log files.
+
 ## Application identity
 
 Before spawning the desktop, Deskspace registers the bundled
