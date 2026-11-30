@@ -1,5 +1,91 @@
 # Packaging and integration validation — 2026-11-29
 
+## Release stabilization
+
+Two startup deficiencies were reproduced and corrected:
+
+- Registration called synchronous `make_directory_with_parents()` before yielding to
+  Shell. It now uses cancellable asynchronous Gio directory creation, creates missing
+  parents only when needed, and reports the failing directory/operation. Existing
+  descriptors are still preserved by the exclusive copy. Parent creation has a bounded
+  retry; if directory creation fails or is canceled, registration does not proceed to
+  the copy or schedule a launch retry.
+- A startup watchdog kill, or a clean exit before readiness, could enter an endless
+  restart loop. Every exit before startup acknowledgement/ownership now stops with a
+  diagnostic. A later enable can retry; ordinary post-startup crash recovery is retained.
+
+The existing 109 JavaScript and 14 Python tests passed before edits. Added registration
+regressions failed against the synchronous implementation; the new startup-watchdog
+regression failed against the old restart condition. Final results after the fixes:
+
+| Check | Result |
+| --- | --- |
+| JavaScript regression suite | 114/114 passed |
+| Python packaging/installer/Gio suite | 17/17 passed |
+| JavaScript syntax | 43 files passed |
+| Python syntax | 6 files passed |
+| Two monitors, workspaces on primary only | 47/47 native assertions passed |
+| Two monitors, workspaces on all monitors | 47/47 native assertions passed |
+| Fresh ZIP build and archive checks | Passed |
+| Clean GNOME Extensions ZIP installation and update | Passed in private XDG directories |
+| `git diff --check` | Passed |
+
+Native checks exercise the fresh private installation, first enable, disable during
+registration, three rapid disable/re-enable cycles before GTK readiness, child exit,
+closed output pipes, canceled launch requests, removed watchdogs, a real startup
+watchdog failure without retries, and recovery on the next enable. The slow-start test
+changes only the disposable installed entry point and restores its original bytes and
+mode in `finally`. The existing workspace, identity/Alt-Tab, dock, fade, Overview,
+Nautilus, multi-monitor, two-column preferences, and real rename/copy checks still pass.
+
+Registration error, timeout, cancellation, and late-completion behavior have focused
+model coverage. Actual GJS/Gio tests cover nested directories, cancellation, a blocked
+application-directory path, a valid customized descriptor, missing/incompatible bundle
+manifests, missing/non-executable entry points, and recovery after repairing the files.
+The isolated CLI installation test compiles the local schema and verifies that a forced
+ZIP update preserves both a nondefault fade value and the start-on-desktop preference.
+Preferences opening while the desktop is disabled remains a native assertion.
+
+The upload archive includes current application modules, entry-point permissions,
+identity/schema XML, all 30 translation catalogs, icons, and CSS. Relative ESM imports
+resolve within the archive; source bytes match the checkout. Tests, installers, temporary
+files, obsolete split-install payloads, and `gschemas.compiled` are excluded. Tests use
+private settings and Desktop files; the user's installed extension/settings were not changed.
+
+Commands executed:
+
+```bash
+node --experimental-vm-modules tests/workspaces.test.cjs
+./export-zip.sh --replace
+python3 -B -m unittest discover -s tests -p 'test_packaging.py'
+```
+
+The existing native runner was also invoked in both two-monitor configurations, using
+its private-session setup, with JSON reports at
+`/tmp/deskspace-stabilization-cgs9t33l/native-primary.json` and `native-all.json`.
+The same directory retains baseline/regression logs, build logs, and exact pre-edit
+snapshots. No test was skipped. Build discovery still reports unavailable optional
+pkg-config/CMake tooling for gio-2.0; the build and native GI runtime passed. Private
+sessions still log missing portal/PipeWire/authentication services, Adw introspection
+fallbacks, bad-serial window pings, and Shell teardown assertions. The one expected
+Deskspace startup error per native run comes from the deliberate watchdog test. There
+were no unhandled JavaScript errors in those native logs. The earlier test-filesystem
+trash limitation is unchanged; this task does not claim interactive trash verification.
+
+### Remaining manual release checklist
+
+- In a normal Wayland login, enable/disable Deskspace, then log out/in after updating;
+  verify startup choice, recovery, and preferences retain their values.
+- Use physical Alt-Tab, keyboard workspace shortcuts, and touchpad gestures, including
+  interrupted transitions; check Overview, dock visibility, and fade appearance.
+- Hotplug real monitors, change primary display and mixed scaling/layouts, and exercise
+  fixed workspaces as well as both supported monitor-workspace configurations.
+- With disposable files, verify drag/drop, clipboard, rename during directory changes,
+  trash/undo, archives, thumbnails, and spatial positions across a session restart.
+- Confirm audible attention notifications, muted fallback, notification history, and
+  settings layout at normal and small display sizes.
+
+
 ## Runtime fixes and follow-up validation
 
 The GTK4 rename popup now detaches and reparents with GTK4 widget APIs during an icon

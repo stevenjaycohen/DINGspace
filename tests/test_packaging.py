@@ -159,25 +159,112 @@ class ApplicationIdentityTests(unittest.TestCase):
                 'import Gio from "gi://Gio";\n' +
                 f'import {{registerDesktopApplication}} from {json.dumps((REPO / "desktopApplication.js").as_uri())};\n' +
                 f'const root = {json.dumps(str(REPO))};\n' +
+                "const starting = new Gio.Cancellable();\n" +
+                "const pending = registerDesktopApplication(root, starting); starting.cancel();\n" +
+                "let stopped = false; try { await pending; } catch { stopped = true; }\n" +
+                "if (!stopped) throw new Error('Pending registration was not cancelled');\n" +
                 "await registerDesktopApplication(root, new Gio.Cancellable());\n" +
                 "await registerDesktopApplication(root, new Gio.Cancellable());\n" +
                 "const token = new Gio.Cancellable(); token.cancel();\n" +
                 "let cancelled = false;\n" +
                 "try { await registerDesktopApplication(root, token); } catch { cancelled = true; }\n" +
                 "if (!cancelled) throw new Error('Cancelled registration succeeded');\n")
-            env = dict(os.environ, XDG_DATA_HOME=str(root / 'data'))
+            env = dict(os.environ, XDG_DATA_HOME=str(root / 'data/nested'))
             command = ['gjs', '-m', str(script)]
             result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
-            descriptor = root / 'data/applications/com.stevenjaycohen.deskspace.desktop'
+            descriptor = root / 'data/nested/applications/com.stevenjaycohen.deskspace.desktop'
             self.assertEqual(descriptor.read_bytes(), (REPO / descriptor.name).read_bytes())
-            descriptor.write_bytes(b'customized descriptor')
+            customized = (REPO / descriptor.name).read_bytes().replace(b'Name=Deskspace', b'Name=My Deskspace')
+            descriptor.write_bytes(customized)
             result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(descriptor.read_bytes(), b'customized descriptor')
+            self.assertEqual(descriptor.read_bytes(), customized)
+
+    def test_invalid_application_directory_reports_failure_without_replacing_user_files(self):
+        with tempfile.TemporaryDirectory(prefix='.deskspace-test-identity-', dir=REPO) as directory:
+            root = Path(directory)
+            blocker = root / 'data'
+            blocker.write_bytes(b'preserve this file')
+            script = root / 'identity.js'
+            script.write_text(
+                'import Gio from "gi://Gio";\n' +
+                f'import {{registerDesktopApplication}} from {json.dumps((REPO / "desktopApplication.js").as_uri())};\n' +
+                f'const root = {json.dumps(str(REPO))};\n' +
+                "let message = '';\n" +
+                "try { await registerDesktopApplication(root, new Gio.Cancellable()); } catch (error) { message = error.message; }\n" +
+                "if (!message.includes('application directory')) throw new Error('Missing registration diagnostic: ' + message);\n")
+            result = subprocess.run(['gjs', '-m', str(script)], capture_output=True, text=True, timeout=10,
+                                    env=dict(os.environ, XDG_DATA_HOME=str(blocker)))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(blocker.read_bytes(), b'preserve this file')
+
+    def test_bundled_discovery_reports_real_file_failures_and_recovers_after_repair(self):
+        with tempfile.TemporaryDirectory(prefix='.deskspace-test-discovery-', dir=REPO) as directory:
+            root = Path(directory)
+            payload = root / 'extension'
+            (payload / 'app').mkdir(parents=True)
+            (payload / 'backend.json').write_bytes((REPO / 'backend.json').read_bytes())
+            entry = payload / 'app/deskspace.js'
+            entry.write_bytes(b'#!/usr/bin/env -S gjs -m\n')
+            entry.chmod(0o755)
+            script = root / 'discovery.js'
+            script.write_text(
+                'import Gio from "gi://Gio";\n' +
+                f'import {{findDesktopApplication}} from {json.dumps((REPO / "desktopApplication.js").as_uri())};\n' +
+                f'const root = {json.dumps(str(payload))};\n' +
+                f'const valid = {json.dumps(json.loads((REPO / "backend.json").read_text()))};\n' +
+                "const manifest = Gio.File.new_for_path(root + '/backend.json');\n" +
+                "const entry = Gio.File.new_for_path(root + '/app/deskspace.js');\n" +
+                "const token = new Gio.Cancellable();\n" +
+                "const write = value => manifest.replace_contents(new TextEncoder().encode(JSON.stringify(value)), null, false, Gio.FileCreateFlags.NONE, null);\n" +
+                "async function fails(pattern) {\n" +
+                "  let message = ''; try { await findDesktopApplication(root, token); } catch (error) { message = error.message; }\n" +
+                "  if (!pattern.test(message)) throw new Error('Unexpected discovery diagnostic: ' + message);\n" +
+                "}\n" +
+                "await findDesktopApplication(root, token);\n" +
+                "manifest.delete(null); await fails(/manifest/);\n" +
+                "write({...valid, interface_version: -1}); await fails(/incompatible/);\n" +
+                "write(valid); entry.delete(null); await fails(/incomplete/);\n" +
+                "entry.replace_contents(new TextEncoder().encode('// repaired'), null, false, Gio.FileCreateFlags.NONE, null);\n" +
+                "entry.set_attribute_uint32('unix::mode', 0o644, Gio.FileQueryInfoFlags.NONE, null); await fails(/not executable/);\n" +
+                "entry.set_attribute_uint32('unix::mode', 0o755, Gio.FileQueryInfoFlags.NONE, null);\n" +
+                "const application = await findDesktopApplication(root, token);\n" +
+                "if (application.argv[0] !== entry.get_path()) throw new Error('Selected an external application');\n")
+            result = subprocess.run(['gjs', '-m', str(script)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class ReleaseArchiveTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('gnome-extensions') and shutil.which('gsettings'),
+                         'GNOME extension installer and gsettings are required')
+    def test_clean_zip_install_and_update_preserve_private_preferences(self):
+        with tempfile.TemporaryDirectory(prefix='.deskspace-test-zip-', dir=REPO) as directory:
+            root = Path(directory)
+            env = dict(os.environ, XDG_DATA_HOME=str(root / 'data'), XDG_CONFIG_HOME=str(root / 'config'),
+                       XDG_CACHE_HOME=str(root / 'cache'), GSETTINGS_BACKEND='keyfile')
+            for name in ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'GSETTINGS_SCHEMA_DIR']:
+                env.pop(name, None)
+            archive = REPO / f'{installer.UUID}.zip'
+            extension = root / 'data/gnome-shell/extensions' / installer.UUID
+
+            def run(command):
+                result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            run(['gnome-extensions', 'install', str(archive)])
+            self.assertTrue((extension / 'schemas/gschemas.compiled').is_file())
+            self.assertEqual((extension / 'app/deskspace.js').stat().st_mode & 0o777, 0o755)
+            self.assertFalse((root / 'data/deskspace').exists())
+            settings = ['gsettings', '--schemadir', str(extension / 'schemas')]
+            schema = 'org.gnome.shell.extensions.deskspace'
+            run(settings + ['set', schema, 'desktop-fade-duration', '1.7'])
+            run(settings + ['set', schema, 'start-on-desktop', 'false'])
+            run(['gnome-extensions', 'install', '--force', str(archive)])
+            self.assertEqual(float(run(settings + ['get', schema, 'desktop-fade-duration']).strip()), 1.7)
+            self.assertEqual(run(settings + ['get', schema, 'start-on-desktop']).strip(), 'false')
+
     def test_finished_zip_contains_all_runtime_modules_resources_and_translations(self):
         with zipfile.ZipFile(REPO / f'{installer.UUID}.zip') as archive:
             self.assertIsNone(archive.testzip())

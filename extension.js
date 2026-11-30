@@ -408,10 +408,10 @@ export default class Deskspace extends Extension {
             if (this.data.currentProcess !== process)
                 return;
             this.data.currentProcess = null;
-            if ([BACKEND_INCOMPATIBLE_EXIT_STATUS, 126, 127].includes(status) ||
-                (!ready && status !== null && status !== 0)) {
+            if ([BACKEND_INCOMPATIBLE_EXIT_STATUS, 126, 127].includes(status) || !ready) {
                 this.data.x11Manager.setWaylandClient(null);
                 Main.notifyError('Deskspace desktop application needs attention',
+                    (!ready ? 'The Deskspace desktop process stopped before completing startup. ' : '') +
                     'Reinstall the Deskspace extension and check its runtime dependencies, then turn Deskspace off and on.');
                 return;
             }

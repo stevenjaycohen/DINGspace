@@ -48,9 +48,11 @@ with cancellation before launching:
 ```
 
 The backend checks the interface before starting GTK windows. A mismatch exits with
-status **78**. Interface and interpreter failures (126/127), and nonzero exits before
+status **78**. Interface and interpreter failures (126/127), and any exit before
 startup acknowledgement or the first owned surface, stop automatic relaunch and produce
-a meaningful error. Missing GI runtime libraries therefore do not cause a retry loop.
+a meaningful error. This includes a clean exit or termination by the startup watchdog;
+turn Deskspace off and on to retry after fixing the cause. Missing GI runtime libraries
+therefore do not cause a retry loop.
 Ordinary crashes after successful startup retain the existing bounded restart behavior.
 Disabling cancels discovery/registration and terminates the owned subprocess.
 

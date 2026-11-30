@@ -29,6 +29,36 @@ function executableInfo(file, cancellable) {
     });
 }
 
+function makeDirectory(directory, cancellable) {
+    return new Promise((resolve, reject) => {
+        directory.make_directory_async(GLib.PRIORITY_DEFAULT, cancellable, (file, result) => {
+            try {
+                file.make_directory_finish(result);
+                resolve();
+            } catch (error) {
+                if (error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+                    resolve();
+                else
+                    reject(error);
+            }
+        });
+    });
+}
+
+async function makeDirectoryWithParents(directory, cancellable) {
+    try {
+        await makeDirectory(directory, cancellable);
+    } catch (error) {
+        const parent = directory.get_parent();
+        if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND) || !parent)
+            throw error;
+        await makeDirectoryWithParents(parent, cancellable);
+        // Retry this directory once after creating its parent, not indefinitely
+        // if another process keeps removing directories during registration.
+        await makeDirectory(directory, cancellable);
+    }
+}
+
 // Resolve only this extension's payload. Old XDG installations are never candidates.
 export async function findDesktopApplication(extensionPath, cancellable) {
     const root = extensionPath;
@@ -68,10 +98,9 @@ export async function findDesktopApplication(extensionPath, cancellable) {
 export async function registerDesktopApplication(extensionPath, cancellable) {
     const directory = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_data_dir(), 'applications']));
     try {
-        directory.make_directory_with_parents(cancellable);
+        await makeDirectoryWithParents(directory, cancellable);
     } catch (error) {
-        if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
-            throw error;
+        throw new Error(`Cannot create Deskspace's application directory ${directory.get_path()}. ${error.message}`);
     }
     const name = `${BACKEND_APPLICATION_ID}.desktop`;
     const source = Gio.File.new_for_path(GLib.build_filenamev([extensionPath, name]));

@@ -1188,6 +1188,11 @@ test('registration failures report once without spawning or scheduling a restart
     assert.equal(f.notifications.length, 1);
     assert.match(f.notifications[0][1], /Cannot register/);
     assert.equal(f.timers.size, 0);
+    f.setRegistration(async () => {});
+    f.extension.launchDesktop();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(launches, 1, 'a later attempt can recover from failed registration');
+    assert.equal(f.notifications.length, 1);
 });
 
 test('disable during identity registration prevents a late launch', async () => {
@@ -2773,4 +2778,129 @@ test('a detached rename popup closes once when its file disappears', async () =>
     assert.equal(f.closed(), 1);
     assert.equal(f.hidden(), 1);
     assert.equal(f.popup._signal_list.length, 0);
+});
+
+async function registrationFixture(options = {}) {
+    const f = await fixture();
+    const directories = new Set(['/', '/data']);
+    const operations = [];
+    const pending = [];
+    const errors = {NOT_FOUND: 1, EXISTS: 2, CANCELLED: 3, PERMISSION_DENIED: 4};
+    const ioError = code => Object.assign(new Error(code), {
+        matches: (_domain, value) => value === errors[code],
+    });
+    const file = path => ({
+        get_path: () => path,
+        get_parent: () => path === '/' ? null : file(path.slice(0, path.lastIndexOf('/')) || '/'),
+        get_child: name => file(`${path}/${name}`),
+        make_directory_with_parents() { throw new Error('Synchronous directory creation on the Shell thread'); },
+        make_directory_async(_priority, token, callback) {
+            operations.push({kind: 'mkdir', path, token});
+            const complete = () => callback(this, {token});
+            if (options.hold) pending.push(complete);
+            else queueMicrotask(complete);
+        },
+        make_directory_finish({token}) {
+            if (token.is_cancelled()) throw ioError('CANCELLED');
+            if (options.directoryError) throw ioError(options.directoryError);
+            if (directories.has(path)) throw ioError('EXISTS');
+            const parent = path.slice(0, path.lastIndexOf('/')) || '/';
+            if (!directories.has(parent)) throw ioError('NOT_FOUND');
+            directories.add(path);
+        },
+        copy_async(target, flags, _priority, token, _progress, callback) {
+            operations.push({kind: 'copy', path: target.get_path(), flags, token});
+            queueMicrotask(() => callback(this, {token}));
+        },
+        copy_finish({token}) {
+            if (token.is_cancelled()) throw ioError('CANCELLED');
+            if (options.existingDescriptor) throw ioError('EXISTS');
+            if (options.copyError) throw ioError(options.copyError);
+        },
+    });
+    const {registerDesktopApplication} = await f.load('desktopApplication.js', {
+        'gi://Gio': {default: {File: {new_for_path: file}, IOErrorEnum: errors, FileCopyFlags: {NONE: 0}}},
+        'gi://GLib': {default: {PRIORITY_DEFAULT: 0, get_user_data_dir: () => '/data/deep/nested',
+            build_filenamev: parts => parts.join('/')}},
+    });
+    return {registerDesktopApplication, directories, operations, pending};
+}
+
+test('registration yields while creating nested XDG directories, then copies exclusively', async () => {
+    const f = await registrationFixture();
+    const token = new Cancellable();
+    const registration = f.registerDesktopApplication('/extension', token);
+    registration.catch(() => {});
+    assert.equal(f.operations.length, 1);
+    assert.equal(f.operations[0].kind, 'mkdir');
+    assert.equal(f.directories.has('/data/deep/nested/applications'), false);
+    await registration;
+    assert.equal(f.directories.has('/data/deep/nested/applications'), true);
+    assert.equal(f.operations.at(-1).kind, 'copy');
+    assert.equal(f.operations.at(-1).flags, 0, 'never overwrite a customized descriptor');
+    assert.ok(f.operations.every(operation => operation.token === token));
+});
+
+test('cancelling a pending directory creation rejects registration without copying', async () => {
+    const f = await registrationFixture({hold: true});
+    const token = new Cancellable();
+    const registration = f.registerDesktopApplication('/extension', token);
+    const rejected = assert.rejects(registration, /CANCELLED/);
+    token.cancel();
+    assert.equal(f.pending.length, 1);
+    f.pending.shift()();
+    await rejected;
+    assert.equal(f.operations.length, 1);
+    assert.equal(f.pending.length, 0);
+    assert.equal(f.directories.size, 2);
+});
+
+test('directory failures identify registration and do not attempt the descriptor copy', async () => {
+    const f = await registrationFixture({directoryError: 'PERMISSION_DENIED'});
+    await assert.rejects(f.registerDesktopApplication('/extension', new Cancellable()),
+        /Cannot create Deskspace's application directory.*PERMISSION_DENIED/);
+    assert.equal(f.operations.length, 1);
+});
+
+test('existing descriptors remain valid registration outcomes; copy errors reject once', async () => {
+    const existing = await registrationFixture({existingDescriptor: true});
+    await existing.registerDesktopApplication('/extension', new Cancellable());
+    const denied = await registrationFixture({copyError: 'PERMISSION_DENIED'});
+    await assert.rejects(denied.registerDesktopApplication('/extension', new Cancellable()),
+        /Cannot register Deskspace's application identity.*PERMISSION_DENIED/);
+    assert.equal(denied.operations.filter(operation => operation.kind === 'copy').length, 1);
+});
+
+test('a startup watchdog kill or clean exit before readiness reports failure without retrying', async () => {
+    for (const watchdog of [true, false]) {
+        const f = await subprocessFixture(0);
+        f.wrapper.destroy();
+        f.GLib.get_monotonic_time = () => 1000000;
+        f.GLib.get_home_dir = () => '/home/test';
+        const extension = new f.ExtensionClass({});
+        let client;
+        extension.data.x11Manager = {holdDesktopWorkspace() {}, setWaylandClient(value) { client = value; }};
+        extension._launchDesktopProcess({argv: ['/installed/app/deskspace.js', '-E']});
+        if (watchdog) {
+            f.flush();
+            assert.ok(f.signals.includes('force'));
+            f.process.get_if_exited = () => false;
+        }
+        f.completeWait();
+        assert.equal(extension.data.currentProcess, null);
+        assert.equal(client, null);
+        assert.equal(f.timers.size, 0, 'a failed startup must not run an endless launch loop');
+        assert.equal(f.notifications.length, 1);
+        assert.match(f.notifications[0][1], /before completing startup/);
+
+        // A later enable/explicit launch can recover; normal post-startup exits
+        // must still use the existing restart path.
+        extension._launchDesktopProcess({argv: ['/installed/app/deskspace.js', '-E']});
+        assert.ok(client.query_window_belongs_to({}));
+        f.completeWait();
+        assert.equal(f.timers.size, 1);
+        assert.equal(f.notifications.length, 1);
+        for (const id of [...f.timers.keys()]) f.GLib.source_remove(id);
+        while (f.reads.length) f.completeRead(null);
+    }
 });

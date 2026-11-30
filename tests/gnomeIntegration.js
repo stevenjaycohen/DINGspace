@@ -32,6 +32,17 @@ async function command(argv) {
     }));
 }
 
+async function waitForExit(process) {
+    await new Promise((resolve, reject) => process.wait_async(null, (source, result) => {
+        try {
+            source.wait_finish(result);
+            resolve();
+        } catch (error) {
+            reject(error);
+        }
+    }));
+}
+
 function state(event) {
     return {event, milliseconds: (GLib.get_monotonic_time() - started) / 1000,
         active: global.workspace_manager.get_active_workspace_index(), overview: Main.overview.visible,
@@ -60,6 +71,20 @@ async function waitFor(predicate, timeout = 10000) {
 
 export async function run() {
     try {
+        const startingExtension = await waitFor(() => {
+            const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com')?.stateObj;
+            return extension?.data.dbusConnectionGroupId ? extension : null;
+        });
+        const registration = startingExtension.data.launchCancellable;
+        check('fresh private installation has no standalone backend',
+            !Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_data_dir(), 'deskspace'])).query_exists(null));
+        check('first registration is pending before a desktop process exists', !startingExtension.data.currentProcess);
+        await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+        await delay(200);
+        check('disable during registration cancels the request without a late process or retry',
+            registration.is_cancelled() && !startingExtension.data.currentProcess &&
+            !startingExtension.data.launchDesktopId && surfaces().length === 0);
+        await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
         await waitFor(desktop);
         check('first desktop surface already has its registered application identity',
             Shell.WindowTracker.get_default().get_window_app(desktop())?.get_id() ===
@@ -203,6 +228,59 @@ export async function run() {
             GLib.path_get_dirname(GLib.getenv('DESKSPACE_TEST_RESULTS')), 'components.json']));
         const [, contents] = componentFile.load_contents(null);
         checks.push(...JSON.parse(new TextDecoder().decode(contents)));
+
+        // Delay GTK only in this disposable installed copy so each disable below
+        // occurs before it can create a window. Always restore the ZIP's bytes.
+        const entry = Gio.File.new_for_path(GLib.build_filenamev([extension.path, 'app/deskspace.js']));
+        const [, original] = entry.load_contents(null);
+        const originalMode = entry.query_info('unix::mode', Gio.FileQueryInfoFlags.NONE, null)
+            .get_attribute_uint32('unix::mode') & 0o777;
+        const script = new TextDecoder().decode(original);
+        const slowScript = script.replace('    dingApp.run(ARGV);',
+            '    { GLib.usleep(8000000); dingApp.run(ARGV); }');
+        if (slowScript === script)
+            throw new Error('Could not prepare the slow-start GTK fixture');
+        let child = extension.data.currentProcess?.subprocess;
+        await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+        if (child)
+            await waitForExit(child);
+        try {
+            entry.replace_contents(new TextEncoder().encode(slowScript), null, false, Gio.FileCreateFlags.NONE, null);
+            entry.set_attribute_uint32('unix::mode', originalMode, Gio.FileQueryInfoFlags.NONE, null);
+            for (let cycle = 0; cycle < 3; cycle++) {
+                await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
+                const process = await waitFor(() => extension.data.currentProcess?.subprocess && extension.data.currentProcess);
+                child = process.subprocess;
+                const stream = process._dataInputStream;
+                const token = extension.data.launchCancellable;
+                check(`rapid cycle ${cycle + 1} reaches GTK startup before readiness`, process._waiting_for_windows !== 0);
+                await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+                await waitForExit(child);
+                await waitFor(() => stream.is_closed());
+                check(`rapid cycle ${cycle + 1} releases its process, pipe, watchdog and launch request`,
+                    token.is_cancelled() && process.cancellable === null && process.subprocess === null &&
+                    process._launch_timer === 0 && !extension.data.currentProcess && !extension.data.launchDesktopId &&
+                    surfaces().length === 0);
+            }
+            await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
+            child = await waitFor(() => extension.data.currentProcess?.subprocess);
+            await waitFor(() => extension.data.currentProcess === null);
+            await waitForExit(child);
+            await delay(250);
+            check('startup watchdog failure leaves no process or retry loop',
+                !extension.data.currentProcess && !extension.data.launchDesktopId && surfaces().length === 0);
+        } finally {
+            child = extension.data.currentProcess?.subprocess;
+            await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+            if (child)
+                await waitForExit(child);
+            entry.replace_contents(original, null, false, Gio.FileCreateFlags.NONE, null);
+            entry.set_attribute_uint32('unix::mode', originalMode, Gio.FileQueryInfoFlags.NONE, null);
+        }
+        await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
+        await waitFor(() => desktop() && surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')));
+        check('a later enable recovers from failed startup on workspace 1', desktop().get_workspace().index() === 0 &&
+            extension.data.currentProcess.query_window_belongs_to(desktop()));
     } catch (error) {
         checks.push({name: 'probe error', passed: false, error: error.message, stack: error.stack});
     } finally {
