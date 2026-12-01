@@ -2,169 +2,129 @@
 
 **The workspace for your Desktop.**
 
-Deskspace puts your files, folders, and desktop icons on **workspace 1** instead of showing them behind every workspace. Arrange your desktop the way you like, switch to other workspaces when you need them, and come back to your desktop when you're ready.
+Your desktop is a place to work, not just a background behind your windows. Deskspace gives it **workspace 1**, with your files, folders, and icons arranged where you want them. Switch to other workspaces for your applications, then return to your desktop whenever you like.
 
-Deskspace is based on [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/desktop-icons-ng) by Sergio Costas. It keeps DING's familiar desktop features and gives them a workspace of their own.
+## What Deskspace does
 
-## What you can do
+- **Gives your desktop its own workspace.** Your icons stay on workspace 1 instead of appearing behind every workspace.
+- **Makes the desktop easy to return to.** Select **Deskspace** in Alt-Tab or Activities Overview, or use your normal workspace shortcuts.
+- **Keeps Files close by.** Your first GNOME Files window opens on the desktop workspace. You can maximize it without being moved away.
+- **Makes room for other applications.** When you maximize or fullscreen an app, Deskspace can give it a workspace of its own. Restoring the window brings it back together with your other work.
+- **Keeps familiar desktop features.** Arrange icons, drag and drop files, use context menus and thumbnails, and select multiple files. You can show Home, Trash, external drives, and network locations.
+- **Works with multiple monitors.** Desktop icons stay associated with your desktop workspace across your displays.
 
-- **Keep a dedicated desktop.** Workspace 1 holds your icons; other workspaces stay clear.
-- **Return easily.** Choose **Deskspace** in Alt-Tab or Activities Overview to return to your desktop workspace. If you have set Alt-Tab to show only the current workspace, use Overview or your workspace shortcuts instead.
-- **Arrange files where you want them.** Icon positions stay in place as you move between workspaces.
-- **Manage files on the desktop.** Drag and drop files, open folders, use context menus, see thumbnails, and work with multiple selected files.
-- **Browse from Deskspace.** Your first Files window opens on workspace 1. Make it bigger or smaller without being sent to another workspace.
-- **Keep useful locations close.** Show Home, Trash, external drives, and network locations, including DING's option to place drives on the opposite side of the desktop.
-- **Use multiple monitors.** Deskspace manages desktop icons across your displays.
-- **See your desktop in Overview.** The desktop appears as a normal window preview with its background and icons together.
+You can also open ordinary application windows on workspace 1. They appear in front of your desktop icons, just as you would expect.
 
-You can still open applications on the desktop workspace. They appear above your icons, as you'd expect.
+## Install Deskspace
 
-You can return to Deskspace with Alt-Tab, Activities Overview, or your usual workspace
-shortcuts. By default, Deskspace does not add an extra icon to the dock.
+1. Turn off any other GNOME extension that draws desktop icons. It can remain installed; just don't run both at once.
+2. Install Deskspace from [GNOME Extensions](https://extensions.gnome.org/).
+3. Enable Deskspace in GNOME Extensions.
 
-## Files feels at home on Deskspace
+**That's it.** The desktop application is included with the extension. You don't need a separate download or installer.
 
-Files is a way to explore your folders from Deskspace. **If no Files windows are open,
-opening Files takes you to workspace 1 and opens your first window there.** Deskspace
-waits until you open Files yourself; it does not open a window for you at login.
+After an update, **log out and back in** to load the new code. Deskspace can remain enabled while the update installs. A fresh installation may also require logging out and back in before GNOME recognizes the extension.
 
-Want more room to browse? Maximize Files or make it fullscreen. **You stay on the same
-workspace.** Make the window smaller again, and you are still there. Browsing your folders
-does not need to take you away from Deskspace.
+Want to install from the source code instead? See the [source installation instructions](CONTRIBUTING.md#install-from-source).
 
-Already have Files open? Your windows stay where you left them. Choose a Files window in
-Alt-Tab or Activities Overview to return to it. If that window is on Deskspace, you are back
-on workspace 1, with your desktop icons close at hand.
+## Using your desktop
 
-You can still move a Files window to another workspace, or open an additional window
-alongside your work. Maximizing or restoring it keeps it on that workspace too. When you
-close every Files window, the next one you open starts back on Deskspace.
+### Switch back whenever you need it
 
-Other applications still get their own workspaces when maximized or fullscreened if you
-have that option enabled. Your Files windows stay where you put them.
+Deskspace appears in Activities Overview like a normal window, showing your desktop and icons together. It is also available in Alt-Tab, though GNOME's **current workspace only** Alt-Tab setting can hide windows on other workspaces. Your workspace shortcuts and Overview will still work.
 
-## Install
+By default, Deskspace keeps its icon out of the dock, so it doesn't take up a spot alongside your applications. You can change that in Settings.
 
-### From GNOME Extensions
+### Keep Files on your desktop workspace
 
-1. Install Deskspace from [GNOME Extensions](https://extensions.gnome.org/).
-2. Disable any competing desktop-icons extension, including Desktop Icons NG (DING).
-3. Enable Deskspace.
+When no Files windows are open, opening **Files** places its first window on workspace 1. Deskspace doesn't open Files automatically at login.
 
-The extension includes its GTK4 desktop application. No second download or installer is
-needed. Ordinary system runtime dependencies are listed below. After updating,
-log out and back in so GNOME loads the new code. Deskspace can stay enabled during installation.
+Maximize Files, make it fullscreen, or restore its window: it stays on its current workspace. You can move a Files window elsewhere if you want, and any Files windows you already had open stay where you put them.
 
-If you already use Desktop Icons NG (DING), **turn it off before turning Deskspace on** in GNOME Extensions. This keeps the two extensions from drawing desktop icons at the same time.
+Once you've closed every Files window, the next one you open starts on Deskspace again. Both behaviors are optional.
 
-DING stays installed, and it keeps its own settings. Desktop files and their saved icon
-positions are shared, so arranging icons in either extension can affect their positions
-when you switch back.
+### Give applications room to work
 
-A newly installed extension might require you to log out and back in before GNOME recognizes it.
+With the workspace option enabled, maximizing or fullscreening an application can place it on a separate workspace. Restore its window to bring it back alongside your other work.
 
-### From GitHub
+When you close an application, Deskspace prefers another open application rather than taking you to an empty desktop. When no other application is open, you can return to Deskspace.
 
-For installation from this repository, follow the [source installation instructions](CONTRIBUTING.md#install-from-source).
+## Make Deskspace your own
 
-## Preferences
+Right-click an empty area of your desktop and choose **Deskspace Settings**, or open Deskspace's preferences in GNOME Extensions.
 
-Right-click Deskspace and choose **Deskspace Settings**, or open Deskspace's preferences in
-GNOME Extensions. The settings window has two columns: desktop and workspace options on
-the left, and desktop icons and Files options on the right.
+The left column controls workspace behavior; the right column contains desktop icon and Files preferences.
 
-| Setting | What it does |
+| Workspace setting | What it changes |
 | --- | --- |
-| **Start on Deskspace** | Start on workspace 1. Turn this off to start in Activities Overview instead. |
-| **Open Files on Deskspace** | Open your first Files window on workspace 1. Turn this off to let Files open in the usual place. |
-| **Hide Deskspace from the dock** | Keep the dock clear while Deskspace remains available in Alt-Tab and Overview. Turn this off to show its dock icon. |
-| **Deskspace fade (seconds)** | Choose how gently Deskspace appears: 0 to 5 seconds, in 0.1-second steps. The default is 2.5 seconds. Set it to 0 to turn the fade off and use GNOME's usual window-opening effect. |
-| **Keep Files on its current workspace** | Keep Files where you put it when you make its window bigger or smaller. Turn this off to let it follow the window workspace option below. |
-| **Show Overview on empty workspaces** | Open Activities Overview on the empty workspace you enter, or when its last window leaves. |
-| **Move maximized and fullscreen windows to workspaces** | Give other apps their own workspaces when you make them fill the screen. Bring them back together when you make them smaller. Files stays where you put it. |
-| **Use system bell for “Window is ready” alerts** | Play the system bell instead of a “Window is ready” popup. You stay with the app you are using. |
+| **Start on Deskspace** | Begin on workspace 1, or start in Activities Overview instead. |
+| **Open Files on Deskspace** | Put your first Files window on workspace 1 when none are already open. |
+| **Hide Deskspace from the dock** | Keep Deskspace in Alt-Tab and Overview without adding a dock icon. |
+| **Deskspace fade (seconds)** | Set the desktop's appearance effect from 0 (off) to 5 seconds. The default is 2.5. |
+| **Keep Files on its current workspace** | Keep Files in place when you maximize, fullscreen, or restore its windows. |
+| **Show Overview on empty workspaces** | Open Activities Overview when you arrive at an empty workspace or its last window leaves. |
+| **Move maximized and fullscreen windows to workspaces** | Separate maximized applications into workspaces and regroup them when restored. |
+| **Use system bell for “Window is ready” alerts** | Sound the system bell instead of showing an attention popup. |
 
-**All seven switches are on by default, and the fade starts at 2.5 seconds.** You can change each option independently.
+All seven switches are on by default; the fade begins at 2.5 seconds. You can turn each one off independently.
 
-Most changes take effect straight away. **Start on Deskspace** applies the next time you log in or turn Deskspace off and back on.
+In the **desktop icons and Files** column, you can change icon size and arrangement, choose whether to show Home, Trash, and drives, and adjust options such as single- or double-click and hidden files. Some Files options are shared with GNOME Files.
 
-The Files switches affect what happens next; they do not move windows you already have
-open. The fade applies when a desktop surface next appears and respects GNOME's system
-animation setting. It does not change how long GNOME or the desktop application takes to start.
+Most settings apply right away. **Start on Deskspace** applies at your next login or extension enable. Files options affect new window behavior rather than relocating windows you already have open. The fade follows GNOME's animation settings.
 
-With the bell option on, the notification stays in GNOME's notification list so you can click it later. GNOME may clear it once you switch to that window or the app no longer needs your attention. When sounds are turned off, the usual popup appears instead. Other notifications work as usual.
+If sounds are disabled, the normal “Window is ready” popup is used instead. Otherwise, its notification remains in GNOME's notification list so you can return to it later.
 
-## Compatibility
+## Requirements
 
-Deskspace is made for **GNOME Shell 51 on Wayland** and has been tested on **Debian Testing**.
+Deskspace is designed for **GNOME Shell 51 on Wayland** and has been tested on **Debian Testing**.
 
-You'll also need:
+You will need GNOME Files (Nautilus), GJS, GTK 4, libadwaita, and the required GObject introspection libraries. Archive actions use File Roller or GNOME AutoAr. You also need a **Desktop** folder in your home directory.
 
-- GNOME Files (Nautilus) for browsing and working with files
-- GJS, GTK 4, libadwaita, and GnomeDesktop 4 introspection libraries
-- File Roller or GNOME AutoAr for working with archives
-- A Desktop folder in your home folder
+For package-level details, see the [runtime requirements](CONTRIBUTING.md#runtime-requirements).
 
-The [contributor guide](CONTRIBUTING.md#runtime-requirements) lists the package requirements for manual installations.
+## Common questions
 
-## Frequently asked questions
+**Will desktop icons appear on every workspace?**
 
-**Will my desktop icons appear on every workspace?**
+No. Workspace 1 is your desktop; other workspaces don't show its icons.
 
-No. Your desktop is on workspace 1. Other workspaces are for your applications.
+**Can I use regular applications on workspace 1?**
 
-**Can I use the desktop alongside normal application windows?**
+Yes. Their windows appear above the desktop, and you can work there normally.
 
-Yes. You can place regular applications on workspace 1; their windows appear above the desktop.
+**Does Deskspace change or delete my desktop files?**
 
-**What happens to my existing DING setup?**
+Deskspace displays and manages the files in your existing Desktop folder. Turning off the extension hides the icons; it does **not** delete your files. Normal file actions—such as deleting or moving a file yourself—still work.
 
-DING stays installed, and your icons keep their saved positions. Deskspace has its own preferences, so you can choose its settings without changing DING's.
+**Can I keep my previous desktop-icons extension?**
 
-**Will Deskspace change how GNOME manages workspaces?**
+Yes. Leave it installed but disabled while Deskspace is running. Desktop icon positions may be shared through file metadata, so rearranging icons in one extension can affect their positions when you switch.
 
-Deskspace keeps workspace 1 available. GNOME continues adding and removing other workspaces as usual, or keeps your fixed set if that is what you use. You can turn off the extra workspace options in Deskspace's preferences.
+**What if Alt-Tab doesn't show Deskspace?**
 
-**Why doesn't Alt-Tab always show Deskspace?**
+Check whether GNOME is set to show windows only from the current workspace. Use Activities Overview or your workspace shortcuts to return to workspace 1.
 
-If GNOME is configured to show only windows from the current workspace, it won't display windows from other workspaces, including Deskspace. Deskspace respects that preference.
+**Will Deskspace take over all my workspaces?**
 
-**What happens if I disable Deskspace?**
+No. GNOME can continue managing dynamic workspaces, or use your existing fixed workspaces. You can disable Deskspace's extra workspace behaviors in Settings.
 
-Your desktop icons disappear while Deskspace is off. Your files stay where they are, and Files keeps working normally. Turn Deskspace back on to bring your desktop icons back.
+**What if Deskspace reports that its desktop application is missing or incompatible?**
 
-**Why does Deskspace say the desktop application is missing or incompatible?**
+Reinstall the Deskspace extension and check the [runtime requirements](CONTRIBUTING.md#runtime-requirements). Then disable and re-enable Deskspace. It won't repeatedly try to start an application it knows is broken.
 
-Reinstall the Deskspace extension and check the runtime dependencies above. Deskspace
-checks its bundled application before launching it. After repairing the installation,
-turn Deskspace off and back on. It does not
-download software or keep trying to launch a broken installation.
+## Developers and contributors
 
-## For developers and contributors
+For source installation, building, testing, and technical documentation, see [CONTRIBUTING.md](CONTRIBUTING.md). Contributions and issue reports are welcome through this repository.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for build instructions, tests, packaging, and technical notes.
+## Credits and inspiration
 
-## Credits and license
+Deskspace brings together desktop icon management and several workspace ideas. Credit for the projects and people whose work helped make it possible:
 
-Deskspace is a fork of [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/desktop-icons-ng), created by **Sergio Costas**, based on earlier desktop-icons work by Carlos Soriano. The fork retains upstream history, copyrights, and attribution.
+- [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/desktop-icons-ng) by **Sergio Costas**, building on earlier desktop-icons work by Carlos Soriano. Deskspace is a fork and retains the upstream history, copyrights, and attribution for its desktop icon and file-management foundation.
+- [Maximize Window Into New Workspace](https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace) by **kyledross**, which inspired separating maximized or fullscreen applications into workspaces and regrouping restored windows. Deskspace adapts code from this extension with its original license notice preserved.
+- [Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace) by **fthx**, which inspired opening Activities Overview when a workspace becomes empty.
+- **Window Is Ready – Notification Remover** by **nunofarruca**, which inspired an option to use the system bell instead of interrupting your work with a window-attention banner.
 
-Licensed under the GNU General Public License; see [COPYING](COPYING). Contributions and issue reports are welcome through this repository.
+You do not need to install these other extensions to use Deskspace. Their ideas and, where applicable, adapted code are included. See [feature origins and licensing](CONTRIBUTING.md#feature-origins-and-licensing) for more detail.
 
-## Acknowledgments and feature inspiration
-
-Beyond its foundation in DING, Deskspace's optional features draw on these extensions:
-
-* [Maximize Window Into New Workspace](https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace)
-  by kyledross inspired giving apps their own workspaces when they fill the screen and
-  bringing their windows back together when made smaller. Deskspace also adapts code from
-  this extension, with its original license notice preserved.
-* [Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace)
-  by fthx inspired opening Activities Overview when a workspace becomes empty.
-* **Window Is Ready – Notification Remover** by nunofarruca inspired a quieter way for apps
-  to ask for attention. Deskspace uses the system bell, keeps the notification available,
-  and lets you carry on with your current app.
-
-These features are built into Deskspace and have their own preference switches; installing
-the original extensions is not required. Their authors deserve credit for the ideas and,
-where adapted, the code that helped shape Deskspace. More details are in the
-[contributor guide](CONTRIBUTING.md#feature-origins-and-licensing).
+Deskspace is licensed under the GNU General Public License. See [COPYING](COPYING).
