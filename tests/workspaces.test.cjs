@@ -237,6 +237,29 @@ test('closing the active app prefers a surviving workspace over Deskspace', asyn
     f.emulator.disable();
 });
 
+test('closing Files stays on its workspace while other workspaces are occupied', async () => {
+    for (const activeIndex of [0, 1, 2]) {
+        for (const identity of ['get_gtk_application_id', 'get_wm_class']) {
+            const f = await fixture(activeIndex);
+            const desktop = f.add(new f.Window());
+            const closing = new f.Window('Files', false, false);
+            closing[identity] = () => 'org.gnome.Nautilus';
+            const remaining = new f.Window('Terminal', false, false);
+            remaining.workspace = f.workspaces[(activeIndex + 1) % 3];
+            f.flush();
+            f.display.focus_window = closing;
+            f.windowManager.emit('destroy', {meta_window: closing});
+            assert.equal(f.timers.size, 0, 'Files must not schedule close navigation');
+            f.display.focus_window = desktop;
+            f.flush();
+            assert.equal(f.manager.active, f.workspaces[activeIndex]);
+            assert.equal(f.display.focus_window, desktop);
+            assert.equal(remaining.workspace, f.workspaces[(activeIndex + 1) % 3]);
+            f.emulator.disable();
+        }
+    }
+});
+
 test('closing the final app returns to Deskspace without changing its Alt-Tab entry', async () => {
     const f = await fixture(1);
     const desktop = f.add(new f.Window());

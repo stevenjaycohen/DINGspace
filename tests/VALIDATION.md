@@ -1,5 +1,23 @@
 # Packaging and integration validation — 2026-12-01
 
+## Files close-navigation exception
+
+Files/Nautilus windows are now excluded from the automatic close-navigation rule,
+using the existing GTK application ID/WM-class identifiers. This applies on every
+workspace; other applications retain their existing behavior. Closing Files on
+workspace 1 therefore leaves the desktop selected even when another app is open
+elsewhere. Elsewhere, GNOME's normal empty-workspace behavior still applies.
+
+The new regression failed before the exclusion. Final checks passed: 131/131
+JavaScript tests, 17/17 Python packaging tests, syntax for 44 JavaScript and six
+Python files, and 50/50 native GNOME assertions with two monitors and workspaces on
+the primary monitor. The native test closes a real Files window on Desktop with
+another app open, then verifies ordinary-app close navigation still works. No
+JavaScript errors appeared in its Shell log. Report:
+`/tmp/deskspace-files-close-exception-primary.json`. The all-monitor workspace mode
+was not rerun for this change. ZIP rebuilt; `git diff --check` passed. No live
+installation or commit was performed.
+
 ## GTK startup overlap experiment
 
 GTK discovery, registration, and launch now begin during Shell startup. Workspace

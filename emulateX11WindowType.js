@@ -264,6 +264,8 @@ export class EmulateX11WindowType {
             const window = actor.meta_window;
             if (window.customJS_ding?._desktopConfigured || window.skip_taskbar ||
                 window.get_window_type() !== Meta.WindowType.NORMAL ||
+                window.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
+                window.get_wm_class?.() === 'org.gnome.Nautilus' ||
                 window.get_workspace() !== global.workspace_manager.get_active_workspace())
                 return;
             if (this._closeFocusId)

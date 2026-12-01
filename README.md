@@ -60,7 +60,7 @@ After you close all browser windows, the next new browser window starts on works
 
 With the workspace option enabled, maximizing or fullscreening an application can place it on a separate workspace. Restore its window to bring it back alongside your other work.
 
-When you close an application, Deskspace prefers another open application on an occupied workspace rather than taking you to an empty desktop. Closing the final application returns you to Deskspace automatically.
+When you close an application, Deskspace prefers another open application on an occupied workspace rather than taking you to an empty desktop. Closing the final application returns you to Deskspace automatically. Files is the exception: closing a browser window leaves navigation to GNOME instead of making Deskspace switch workspaces.
 
 ## The NeXTSTEP and OPENSTEP idea
 

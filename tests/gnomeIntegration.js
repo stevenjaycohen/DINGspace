@@ -262,7 +262,7 @@ export async function run() {
                 'org.gnome.Nautilus.desktop');
         check('desktop fade completes', desktop().get_compositor_private()?.opacity === 255);
         await command(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')]);
-        const files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
+        let files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
         await delay(600);
         check('first Files window opens on Desktop', files.get_workspace() === first);
         files.maximize();
@@ -302,6 +302,17 @@ export async function run() {
         await delay(800);
         // Make Deskspace the focus fallback, with another app still open on a
         // different workspace. Closing this window must prefer that app.
+        files.change_workspace(desktop().get_workspace());
+        Main.activateWindow(files);
+        await delay(300);
+        files.delete(global.get_current_time());
+        await delay(600);
+        check('closing Files on Desktop stays on workspace 1 with another app open',
+            global.workspace_manager.get_active_workspace_index() === 0 && windows().includes(app));
+        await command(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')]);
+        files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
+        files.change_workspace(global.workspace_manager.get_workspace_by_index(global.workspace_manager.n_workspaces - 1));
+        await delay(600);
         app.change_workspace(global.workspace_manager.get_workspace_by_index(
             global.workspace_manager.n_workspaces - 1));
         Main.activateWindow(desktop());
@@ -314,8 +325,8 @@ export async function run() {
             global.display.focus_window === files && global.workspace_manager.get_active_workspace() === files.get_workspace());
         files.delete(global.get_current_time());
         await delay(800);
-        check('closing the final app returns to Deskspace',
-            global.workspace_manager.get_active_workspace() === desktop().get_workspace());
+        check('closing the final Files window does not schedule close navigation',
+            !Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj.data.x11Manager._closeFocusId);
         check('dynamic workspaces retain Desktop as workspace 1 after apps close', desktop().get_workspace().index() === 0);
         await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
         await waitFor(() => surfaces().length === 0);
