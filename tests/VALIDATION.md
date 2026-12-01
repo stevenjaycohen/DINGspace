@@ -1,5 +1,42 @@
 # Packaging and integration validation — 2026-12-01
 
+## Nautilus shortcuts on Desktop
+
+Desktop now accepts Ctrl+N for a real Nautilus New Window action, Ctrl+O for the
+existing selected-item Open action, Ctrl+I for selected-item properties, and Ctrl+R
+for the existing F5 refresh operation. Unhandled Ctrl/Alt combinations pass through
+instead of becoming filename-search text, preserving GTK application accelerators
+such as Ctrl+Shift+N for New Folder. Plain typing still searches desktop items.
+Missing Files descriptors and synchronous New Window launch errors produce a
+component-specific diagnostic and notification.
+
+The direct keyboard undo/redo branches also referenced nonexistent `doUndo()` and
+`_doRedo()` methods. A regression reproduced the TypeError; those branches now
+activate the existing registered undo/redo file-operation actions.
+
+Results: 135/135 JavaScript tests, 17/17 Python packaging tests, syntax for 44
+JavaScript and six Python files, and `git diff --check` passed. The ZIP was rebuilt
+with the shortcut implementation and the README shortcut table.
+
+The new `--case desktop-shortcuts` probe sends virtual keyboard events inside the
+private GNOME 51 compositor. Both two-monitor configurations passed 7/7 checks,
+covering real Ctrl+N browser creation, another Ctrl+N creating a distinct window,
+Ctrl+Shift+N creating a folder, and Ctrl+R leaving the desktop operational. The
+existing primary-monitor workspace regression run passed 50/50 assertions,
+including rename/copy operations and lifecycle transitions. These three Shell
+logs contained no JavaScript errors. Reports:
+`/tmp/deskspace-desktop-shortcuts.json`,
+`/tmp/deskspace-desktop-shortcuts-all.json`, and
+`/tmp/deskspace-shortcuts-regression-primary.json`.
+
+Ctrl+O/Ctrl+I dispatch, modified-key pass-through, New Window registration and
+launch errors, and undo/redo dispatch have focused model coverage. Normal-session
+selection/focus behavior, physical shortcut input, and the selected-item Open and
+Properties dialogs still need interactive validation. The tested version and new
+README were installed locally on 2026-12-01 without disabling Deskspace. Its
+enabled/ACTIVE state was verified before and after, and the installed shortcut
+modules and README match the source. Logout/login loads the updated code.
+
 ## Files close-navigation exception
 
 Files/Nautilus windows are now excluded from the automatic close-navigation rule,

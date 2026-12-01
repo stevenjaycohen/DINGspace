@@ -140,7 +140,7 @@ app.run([]);
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--child', type=Path)
-    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity', 'startup', 'startup-overview'], default='regression')
+    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity', 'startup', 'startup-overview', 'desktop-shortcuts'], default='regression')
     parser.add_argument('--monitors', type=int, choices=[1, 2], default=1)
     parser.add_argument('--report', type=Path)
     parser.add_argument('--all-monitor-workspaces', action='store_true')

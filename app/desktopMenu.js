@@ -99,6 +99,19 @@ export var DesktopMenu = class extends MenuHelper.MenuHelper {
 
     _addActions() {
         this._addNewAction('changeDesktopIconSettings', null, Prefs.showPreferences);
+        this._addNewAction('new-window', ['<Control>n'], () => {
+            try {
+                const files = GioUnix.DesktopAppInfo.new('org.gnome.Nautilus.desktop');
+                if (!files)
+                    throw new Error('The Files application descriptor is unavailable.');
+                const context = Gdk.Display.get_default().get_app_launch_context();
+                context.set_timestamp(Gdk.CURRENT_TIME);
+                files.launch_action('new-window', context);
+            } catch (error) {
+                console.error(error, 'Deskspace: opening a new Files window');
+                this._dbusManager.doNotify(_('Unable to Open Files'), error.message);
+            }
+        });
         this._addNewAction('new-folder', ['<Control><Shift>n'], () => this._desktopManager.doNewFolder());
         this._addNewAction('create-template', null, this._newDocument.bind(this), 's');
         this._pasteAction = this._addNewAction('paste', null, () => this._desktopManager.doPaste(false));

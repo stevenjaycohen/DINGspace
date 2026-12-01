@@ -4,6 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const checks = [];
@@ -132,6 +133,38 @@ export async function run() {
             !startingExtension.data.launchDesktopId && surfaces().length === 0);
         await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
         await waitFor(desktop);
+        if (GLib.getenv('DESKSPACE_TEST_CASE') === 'desktop-shortcuts') {
+            await delay(800);
+            const keyboard = global.stage.get_context().get_backend().get_default_seat()
+                .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+            const press = async (key, modifiers = [Clutter.KEY_Control_L]) => {
+                Main.overview.hide();
+                Main.activateWindow(desktop());
+                await delay(250);
+                for (const value of [...modifiers, key])
+                    keyboard.notify_keyval(GLib.get_monotonic_time(), value, Clutter.KeyState.PRESSED);
+                for (const value of [key, ...modifiers.slice().reverse()])
+                    keyboard.notify_keyval(GLib.get_monotonic_time(), value, Clutter.KeyState.RELEASED);
+                await delay(200);
+            };
+            const browsers = () => windows().filter(window => window.get_gtk_application_id() === 'org.gnome.Nautilus');
+            await press(Clutter.KEY_n);
+            await waitFor(() => browsers().length === 1);
+            check('Ctrl+N on Desktop opens a Nautilus browser on workspace 1', browsers()[0].get_workspace()?.index() === 0);
+            await press(Clutter.KEY_n);
+            await waitFor(() => browsers().length === 2);
+            check('Ctrl+N creates another browser instead of reusing the existing window', browsers().length === 2);
+            await press(Clutter.KEY_N, [Clutter.KEY_Control_L, Clutter.KEY_Shift_L]);
+            const folder = Gio.File.new_for_path(GLib.build_filenamev([GLib.getenv('DESKSPACE_TEST_DESKTOP'), 'New Folder']));
+            await waitFor(() => folder.query_exists(null));
+            check('Ctrl+Shift+N still creates a folder instead of a browser', browsers().length === 2);
+            await delay(500);
+            await press(Clutter.KEY_Escape, []);
+            await press(Clutter.KEY_r);
+            check('Ctrl+R leaves the desktop and existing browser windows operational',
+                desktop()?.get_workspace()?.index() === 0 && browsers().length === 2 && folder.query_exists(null));
+            return;
+        }
         if (GLib.getenv('DESKSPACE_TEST_CASE') === 'files-identity') {
             await delay(800);
             const window = desktop();

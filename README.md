@@ -1,6 +1,6 @@
 # Deskspace
 
-**The workspace for your Desktop.**
+**Your desktop and its icons deserve their own workspace!**
 
 Your desktop is a place to work, not just a background behind your windows. Deskspace gives it **workspace 1**, with your files, folders, and icons arranged where you want them. Switch to other workspaces for your applications, then return to your desktop whenever you like.
 
@@ -44,7 +44,7 @@ Building from source? See [CONTRIBUTING.md](CONTRIBUTING.md#install-from-source)
 
 In Activities Overview, your desktop appears on workspace 1 as a window belonging to **Files**, not as a separate Deskspace application. It shows your desktop background and icons together. Alt-Tab also groups the desktop with any Nautilus browser windows under **Files**.
 
-When the desktop is the only Files window, selecting **Files** in the dock brings you back to the desktop. Choose **New Window** from Files' menu to open a browser instead. Closing the last browser window leaves the desktop available under Files.
+When the desktop is the only Files window, selecting **Files** in the dock brings you back to the desktop. Choose **New Window** from Files' menu, or press **Ctrl+N** on Desktop, to open a browser instead. Closing the last browser window leaves the desktop available under Files.
 
 If GNOME's Alt-Tab setting shows only windows on the current workspace, the desktop may not appear in the switcher from another workspace. Use Activities Overview or your normal workspace shortcuts to reach workspace 1.
 
@@ -55,6 +55,28 @@ When you open a **new Files browser window** and no browser windows are already 
 Maximize a Files browser window, make it fullscreen, or restore it: it stays on its current workspace. You can move a browser window elsewhere if you want, and any browser windows already open stay where you put them.
 
 After you close all browser windows, the next new browser window starts on workspace 1 again. You can turn off this behavior and the separate option that keeps Files windows on their current workspaces.
+
+### Use familiar Files shortcuts on Desktop
+
+Files shortcuts work on Desktop where the action applies to desktop files and folders:
+
+| Shortcut | On Desktop |
+| --- | --- |
+| **Ctrl+N** | Open a new Files browser window, even when another browser is already open. |
+| **Ctrl+Shift+N** | Create a folder on Desktop. |
+| **Ctrl+O** or **Enter** | Open the selected item. |
+| **Ctrl+I** or **Alt+Enter** | Show properties for selected items. |
+| **Ctrl+R** or **F5** | Refresh the desktop's files and icons. |
+| **Ctrl+C / Ctrl+X / Ctrl+V** | Copy, cut, and paste desktop items. |
+| **Ctrl+Z / Ctrl+Shift+Z** | Undo and redo file operations. |
+| **Ctrl+A** | Select all desktop items. |
+| **F2** | Rename the selected item. |
+| **Delete / Shift+Delete** | Move selected items to Trash or delete them permanently. |
+| **Ctrl+H** | Show or hide hidden files. |
+| **Ctrl+F** | Find files on Desktop. |
+
+Tab controls and the location bar are available in Files browser windows. Typing
+normally on Desktop still searches its items by name.
 
 ### Give applications room to work
 
@@ -100,7 +122,7 @@ If sounds are disabled, the normal “Window is ready” popup is used instead. 
 
 Deskspace is designed for **GNOME Shell 51 on Wayland** and has been tested on **Debian Testing**.
 
-You will need GNOME Files (Nautilus), GJS, GTK 4, libadwaita, and the required GObject introspection libraries. Archive actions use File Roller or GNOME AutoAr. You also need a **Desktop** folder in your home directory.
+You will need GNOME Files (Nautilus), GJS, GTK 4, libadwaita, and the required GObject introspection libraries. Archive actions use File Roller or GNOME AutoAr. Your configured **Desktop** folder must exist; Deskspace uses GNOME's desktop-folder location.
 
 For package-level details, see the [runtime requirements](CONTRIBUTING.md#runtime-requirements).
 
@@ -124,7 +146,7 @@ Yes. Leave it installed but disabled while Deskspace is running. Desktop icon po
 
 **Why isn't Deskspace a separate application in Alt-Tab or Activities Overview?**
 
-The desktop window is grouped with **Files** rather than shown as a separate Deskspace app. In Alt-Tab, find it within Files. In Activities Overview, look for the Files window on workspace 1. If Alt-Tab shows only the current workspace, use Overview or your workspace shortcuts to return to your desktop.
+The desktop window is grouped with **Files** rather than shown as a separate Deskspace app. In Alt-Tab, find it within Files. In Activities Overview, look for the **Deskspace** preview on workspace 1; its application identity is Files. If Alt-Tab shows only the current workspace, use Overview or your workspace shortcuts to return to your desktop.
 
 **Will Deskspace take over all my workspaces?**
 

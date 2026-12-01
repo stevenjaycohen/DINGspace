@@ -805,7 +805,10 @@ export var DesktopManager = class {
         const isShift = (state & Gdk.ModifierType.SHIFT_MASK) !== 0;
         const isAlt = (state & Gdk.ModifierType.MOD1_MASK) !== 0;
         const selection = this.getCurrentSelection(false);
-        if (keyval === Gdk.KEY_Home) {
+        if (isCtrl && !isShift && !isAlt && ((keyval === Gdk.KEY_n) || (keyval === Gdk.KEY_N))) {
+            this.mainApp.activate_action('new-window', null);
+            return true;
+        } else if (keyval === Gdk.KEY_Home) {
             this._setIconAsSelected(this._getTopLeftIcon());
             return true;
         } else if (keyval === Gdk.KEY_End) {
@@ -818,10 +821,10 @@ export var DesktopManager = class {
                 return true;
             }
         } else if (isCtrl && isShift && ((keyval === Gdk.KEY_Z) || (keyval === Gdk.KEY_z))) {
-            this._doRedo();
+            this.mainApp.activate_action('redo', null);
             return true;
         } else if (isCtrl && ((keyval === Gdk.KEY_Z) || (keyval === Gdk.KEY_z))) {
-            this.doUndo();
+            this.mainApp.activate_action('undo', null);
             return true;
         } else if (isCtrl && ((keyval === Gdk.KEY_C) || (keyval === Gdk.KEY_c))) {
             this.doCopy();
@@ -834,11 +837,13 @@ export var DesktopManager = class {
                 console.log(`Error doing paste from keyboard: ${e.message}\n${e.stack}`);
             }); ;
             return true;
-        } else if (isAlt && (keyval === Gdk.KEY_Return)) {
+        } else if ((isAlt && (keyval === Gdk.KEY_Return)) ||
+            (isCtrl && !isShift && !isAlt && ((keyval === Gdk.KEY_i) || (keyval === Gdk.KEY_I)))) {
             const currentSelection = this.getCurrentSelection(true);
             DBusUtils.RemoteFileOperations.ShowItemPropertiesRemote(currentSelection, Gdk.CURRENT_TIME);
             return true;
-        } else if (keyval === Gdk.KEY_Return) {
+        } else if ((keyval === Gdk.KEY_Return) ||
+            (isCtrl && !isShift && !isAlt && ((keyval === Gdk.KEY_o) || (keyval === Gdk.KEY_O)))) {
             if (selection && (selection.length === 1)) {
                 selection[0].doOpen(timestamp);
                 return true;
@@ -856,9 +861,10 @@ export var DesktopManager = class {
         } else if (isCtrl && ((keyval === Gdk.KEY_A) || (keyval === Gdk.KEY_a))) {
             this.selectAll();
             return true;
-        } else if (keyval === Gdk.KEY_F5) {
+        } else if ((keyval === Gdk.KEY_F5) ||
+            (isCtrl && !isShift && !isAlt && ((keyval === Gdk.KEY_r) || (keyval === Gdk.KEY_R)))) {
             this._updateDesktop().catch(e => {
-                print(`Exception while updating Desktop after pressing F5: ${e.message}\n${e.stack}`);
+                print(`Exception while refreshing Desktop from keyboard: ${e.message}\n${e.stack}`);
             });
             return true;
         } else if (isCtrl && ((keyval === Gdk.KEY_H) || (keyval === Gdk.KEY_h))) {
@@ -887,7 +893,7 @@ export var DesktopManager = class {
             Prefs.decreaseIconSize();
             return true;
         } else {
-            if (this.ignoreKeys.includes(keyval))
+            if (isCtrl || isAlt || this.ignoreKeys.includes(keyval))
                 return false;
 
             const key = String.fromCharCode(Gdk.keyval_to_unicode(keyval));

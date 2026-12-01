@@ -478,6 +478,95 @@ test('changing the primary monitor rebuilds the Desktop window even with unchang
     assert.equal(rebuilt, 1, 'identical geometry does not rebuild grids');
 });
 
+async function keyboardFixture() {
+    const f = await fixture();
+    const calls = [];
+    const Gdk = {ModifierType: {CONTROL_MASK: 1, SHIFT_MASK: 2, MOD1_MASK: 4}, CURRENT_TIME: 0,
+        KEY_n: 110, KEY_N: 78, KEY_o: 111, KEY_O: 79, KEY_i: 105, KEY_I: 73,
+        KEY_r: 114, KEY_R: 82, KEY_z: 122, KEY_Z: 90, keyval_to_unicode: value => value};
+    const {DesktopManager} = await f.load('app/desktopManager.js', {
+        'gi://Gdk?version=4.0': {default: Gdk},
+        './dbusUtils.js': {RemoteFileOperations: {ShowItemPropertiesRemote: (...args) => calls.push(['properties', ...args])}},
+    });
+    const manager = Object.create(DesktopManager.prototype);
+    Object.assign(manager, {_popupCounter: 0, ignoreKeys: [],
+        mainApp: {activate_action: (...args) => calls.push(['action', ...args])},
+        getCurrentSelection: uris => uris ? ['file:///test'] : [{doOpen: time => calls.push(['open', time])}],
+        _updateDesktop: async () => calls.push(['refresh']),
+        scanForFiles: text => { calls.push(['search', text]); return false; },
+    });
+    return {manager, calls, Gdk};
+}
+
+test('Nautilus desktop shortcuts dispatch actions without starting filename search', async () => {
+    const {manager, calls, Gdk} = await keyboardFixture();
+    for (const key of [Gdk.KEY_n, Gdk.KEY_N, Gdk.KEY_o, Gdk.KEY_i, Gdk.KEY_r])
+        assert.equal(manager.onKeyPress(key, 0, Gdk.ModifierType.CONTROL_MASK, {}, 123), true);
+    assert.deepEqual(calls, [['action', 'new-window', null], ['action', 'new-window', null],
+        ['open', 123], ['properties', ['file:///test'], 0], ['refresh']]);
+    assert.equal(manager.searchString, undefined);
+});
+
+test('unhandled modifier shortcuts pass through; plain typing and popup guards are preserved', async () => {
+    const {manager, calls, Gdk} = await keyboardFixture();
+    for (const state of [3, 4, 5])
+        assert.equal(manager.onKeyPress(Gdk.KEY_n, 0, state, {}, 0), false);
+    assert.equal(calls.length, 0, 'Ctrl+Shift+N must remain available to the New Folder accelerator');
+    assert.equal(manager.onKeyPress(Gdk.KEY_n, 0, 0, {}, 0), true);
+    assert.deepEqual(calls, [['search', 'n']]);
+    manager._popupCounter = 1;
+    assert.equal(manager.onKeyPress(Gdk.KEY_n, 0, 1, {}, 0), false);
+    assert.equal(calls.length, 1);
+});
+
+test('keyboard undo and redo use the registered file-operation actions', async () => {
+    const {manager, calls, Gdk} = await keyboardFixture();
+    assert.equal(manager.onKeyPress(Gdk.KEY_z, 0, 1, {}, 0), true);
+    assert.equal(manager.onKeyPress(Gdk.KEY_Z, 0, 3, {}, 0), true);
+    assert.deepEqual(calls, [['action', 'undo', null], ['action', 'redo', null]]);
+});
+
+test('New Window registers Ctrl+N, launches Nautilus and reports launch failures', async () => {
+    const errors = [];
+    const f = await fixture(1, {...console, error: (...args) => errors.push(args)});
+    const actions = new Map();
+    const launches = [];
+    const notifications = [];
+    let failure = null;
+    const context = {set_timestamp(value) { assert.equal(value, 0); }};
+    const {DesktopMenu} = await f.load('app/desktopMenu.js', {
+        './menuHelper.js': {MenuHelper: class {}},
+        'gi://GioUnix': {default: {DesktopAppInfo: {new(id) {
+            assert.equal(id, 'org.gnome.Nautilus.desktop');
+            if (failure === 'missing') return null;
+            return {launch_action(action, launchContext) {
+                if (failure) throw new Error(failure);
+                launches.push([action, launchContext]);
+            }};
+        }}}},
+        'gi://Gdk?version=4.0': {default: {CURRENT_TIME: 0,
+            Display: {get_default: () => ({get_app_launch_context: () => context})}}},
+    });
+    const menu = Object.create(DesktopMenu.prototype);
+    menu._desktopManager = {};
+    menu._dbusManager = {doNotify: (...args) => notifications.push(args)};
+    menu._addNewAction = (name, accels, callback) => { actions.set(name, {accels, callback}); return {}; };
+    menu._addNewActionBoolean = menu._addNewActionSelection = () => {};
+    menu._addActions();
+    assert.deepEqual(Array.from(actions.get('new-window').accels), ['<Control>n']);
+    assert.deepEqual(Array.from(actions.get('new-folder').accels), ['<Control><Shift>n']);
+    actions.get('new-window').callback();
+    assert.deepEqual(launches, [['new-window', context]]);
+    for (const reason of ['missing', 'launch failed']) {
+        failure = reason;
+        assert.doesNotThrow(() => actions.get('new-window').callback());
+    }
+    assert.equal(notifications.length, 2);
+    assert.match(notifications[0][1], /descriptor is unavailable/);
+    assert.match(notifications[1][1], /launch failed/);
+    assert.equal(errors.length, 2);
+});
+
 test('D-Bus initial state and transitions reach the GTK grids without replacing them', async () => {
     const f = await fixture();
     const control = new Signals();
