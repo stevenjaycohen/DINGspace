@@ -134,13 +134,17 @@ class InstallationTests(unittest.TestCase):
             self.install()
         self.assertEqual(list(target.iterdir()), [])
 
-    def test_active_desktop_blocks_installation_before_writes(self):
+    def test_installation_leaves_running_extension_state_alone(self):
         with patch.dict(os.environ, {'XDG_DATA_HOME': str(self.prefix / 'share'), 'DBUS_SESSION_BUS_ADDRESS': 'test'}):
-            result = subprocess.CompletedProcess([], 0, installer.UUID + '\n', '')
-            with patch.object(installer.subprocess, 'run', return_value=result):
-                with self.assertRaisesRegex(ValueError, 'Disable Deskspace'):
-                    self.install()
-        self.assertFalse(self.prefix.exists())
+            original_run = subprocess.run
+            def run(argv, *args, **kwargs):
+                self.assertNotEqual(argv[0], 'gnome-extensions', 'installation must not query or change Shell extension state')
+                return original_run(argv, *args, **kwargs)
+            with patch.object(installer.subprocess, 'run', side_effect=run):
+                self.install()
+                self.write(self.payload, installer.EXTENSION + 'extension.js', b'updated shell code')
+                self.install()
+        self.assertEqual((self.prefix / (installer.EXTENSION + 'extension.js')).read_bytes(), b'updated shell code')
 
     def test_invalid_existing_manifest_is_not_overwritten(self):
         self.write(self.prefix, installer.STATE, b'{"version":2,"files":{}}')

@@ -52,8 +52,8 @@ have that option enabled. Your Files windows stay where you put them.
 3. Enable Deskspace.
 
 The extension includes its GTK4 desktop application. No second download or installer is
-needed. Ordinary system runtime dependencies are listed below. When updating, turn
-Deskspace off first and log out and back in so GNOME loads the new code.
+needed. Ordinary system runtime dependencies are listed below. After updating,
+log out and back in so GNOME loads the new code. Deskspace can stay enabled during installation.
 
 If you already use Desktop Icons NG (DING), **turn it off before turning Deskspace on** in GNOME Extensions. This keeps the two extensions from drawing desktop icons at the same time.
 

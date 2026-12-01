@@ -8,13 +8,13 @@ With the build and runtime dependencies below installed, run these commands from
 repository. The installer builds and installs the unified extension for your user account:
 
 ```bash
-gnome-extensions disable deskspace@stevenjaycohen.com
 ./local_install.sh
 gnome-extensions disable ding@rastersoft.com
 ```
 
-Skip a disable command if that extension is not installed. Then log out and back in
-before enabling Deskspace in GNOME Extensions. The installer preserves Deskspace settings
+Skip the DING disable command if that extension is not installed. Deskspace can stay
+enabled during installation; log out and back in to load updated code. On a fresh
+installation, enable Deskspace in GNOME Extensions. The installer preserves Deskspace settings
 and Desktop files, refuses unrecognized changes, and removes obsolete files only when
 they belong to its own installation manifest. It does not migrate other installations.
 

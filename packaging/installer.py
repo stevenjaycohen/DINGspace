@@ -77,15 +77,6 @@ def install(payload, prefix, manifest):
         if digest(path.read_bytes()) != expected:
             raise ValueError(f'Payload integrity check failed: {name}')
 
-    # Do not replace files still used by a running desktop.
-    user_data = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share'))
-    if prefix / EXTENSION.rstrip('/') == user_data / 'gnome-shell/extensions' / UUID:
-        if os.environ.get('DBUS_SESSION_BUS_ADDRESS'):
-            result = subprocess.run(['gnome-extensions', 'list', '--enabled'], capture_output=True,
-                                    text=True, timeout=5)
-            if result.returncode or UUID in result.stdout.splitlines():
-                raise ValueError('Disable Deskspace before installing. Log out and back in before enabling the updated extension.')
-
     state_path = checked_path(prefix, STATE)
     previous_state = json.loads(state_path.read_text()) if state_path.exists() else {'version': 1, 'files': {}}
     if not state_path.exists():
@@ -192,7 +183,7 @@ def install(payload, prefix, manifest):
                 directory.rmdir()
                 directory = directory.parent
     print(f'Installed Deskspace components: {", ".join(sorted(selected))}')
-    print('Log out and back in before enabling the updated extension.')
+    print('Log out and back in to load the updated extension. Its enabled state has not been changed.')
 
 
 def main():

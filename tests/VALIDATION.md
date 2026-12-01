@@ -1,5 +1,20 @@
 # Packaging and integration validation — 2026-11-30
 
+## Installation without changing extension state
+
+Removed the installer's enabled-extension gate and the disable-first instructions.
+The installer does not query or change Shell's enabled-extension state. Its existing
+file fingerprints, modified-file checks, and rollback behavior are retained.
+The updated regression installs and updates in a private XDG layout while rejecting
+any attempted `gnome-extensions` invocation. All 17 Python packaging tests passed;
+124 JavaScript tests, syntax checks, the ZIP rebuild, and `git diff --check` passed.
+
+The source installer then updated the user's installation while Deskspace remained
+enabled and ACTIVE before and after. The installed navigation modules match the
+tested source, and the existing local `debug-logging=true` preference is unchanged.
+No disable or enable command was used. Logout/login loads the updated Shell code;
+native results below come from private sessions, not the still-running old session.
+
 ## Closing applications across workspaces
 
 The close path now prefers a surviving application on another occupied workspace
