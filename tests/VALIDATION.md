@@ -1,5 +1,30 @@
 # Packaging and integration validation — 2026-12-01
 
+## Deskspace Fade In toggle
+
+The duration slider is replaced by the boolean `desktop-fade-in` switch, labeled
+Deskspace Fade In. Enabled fades always use 500 ms and respect system animations.
+The old numeric key is retained only for one-time preference migration: zero maps
+to off, positive values map to on, and an explicit new toggle value takes priority.
+Both Shell startup and standalone preferences perform this migration.
+
+135 JavaScript tests and 17 Python packaging tests passed, along with JavaScript
+and Python syntax checks and `git diff --check`. The ZIP and README were updated.
+The native migration probe passed 8/8 checks, including preferences with Desktop
+disabled. Both cold-start view probes passed 8/8 assertions with the fixed fade.
+The Overview probe's runner then failed during temporary-runtime cleanup because
+its document-portal mount was disconnected (`.dsr-z7zfhubi/doc`). That runtime
+directory remains; its mounted path was not traversed or removed manually.
+The subsequent full regression/UI-component runs were not started. The added
+GTK switch/binding assertions therefore remain unexecuted in this pass.
+
+Reports: `/tmp/deskspace-fade-toggle-migration.json`,
+`/tmp/deskspace-fade-in-startup-desktop.json`, and
+`/tmp/deskspace-fade-in-startup-overview.json`. The tested version was subsequently
+installed locally on 2026-12-01 without disabling Deskspace. Enabled/ACTIVE state
+was verified before and after, and installed modules/schema match the source.
+Logout/login loads the new toggle and preference migration.
+
 ## Nautilus shortcuts on Desktop
 
 Desktop now accepts Ctrl+N for a real Nautilus New Window action, Ctrl+O for the

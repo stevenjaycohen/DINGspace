@@ -200,13 +200,16 @@ export default class Deskspace extends Extension {
     innerEnable() {
         this.data.x11Manager.enable();
         this.data.settings = this.getSettings();
+        const previousFade = this.data.settings.get_user_value('desktop-fade-duration');
+        if (this.data.settings.get_user_value('desktop-fade-in') === null && previousFade !== null)
+            this.data.settings.set_boolean('desktop-fade-in', previousFade.get_double() > 0);
         this.data.startupViewPending = true;
         this.data.overviewStyle = new OverviewStyle(active => {
             if (this.data.actionGroup)
                 this.data.actionGroup.change_action_state('desktopOverviewActive', new GLib.Variant('b', active));
         }, () => this.data.startupViewPending &&
             this.data.settings?.get_boolean('start-on-desktop') &&
-            this.data.settings?.get_double('desktop-fade-duration') > 0);
+            this.data.settings?.get_boolean('desktop-fade-in'));
         this.data.overviewStyle.enable();
         this.data.workspaceBehaviors = new WorkspaceBehaviors(this.data.settings, () => this.data.startupViewPending);
         this.data.workspaceBehaviors.enable();

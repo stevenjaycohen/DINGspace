@@ -264,9 +264,11 @@ class ReleaseArchiveTests(unittest.TestCase):
             settings = ['gsettings', '--schemadir', str(extension / 'schemas')]
             schema = 'org.gnome.shell.extensions.deskspace'
             run(settings + ['set', schema, 'desktop-fade-duration', '1.7'])
+            run(settings + ['set', schema, 'desktop-fade-in', 'false'])
             run(settings + ['set', schema, 'start-on-desktop', 'false'])
             run(['gnome-extensions', 'install', '--force', str(archive)])
             self.assertEqual(float(run(settings + ['get', schema, 'desktop-fade-duration']).strip()), 1.7)
+            self.assertEqual(run(settings + ['get', schema, 'desktop-fade-in']).strip(), 'false')
             self.assertEqual(run(settings + ['get', schema, 'start-on-desktop']).strip(), 'false')
 
     def test_finished_zip_contains_all_runtime_modules_resources_and_translations(self):

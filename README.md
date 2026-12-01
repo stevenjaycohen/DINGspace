@@ -104,13 +104,13 @@ The left column controls workspace behavior; the right column contains desktop i
 | --- | --- |
 | **Start on Deskspace** | Begin on workspace 1, or start in Activities Overview instead. |
 | **Open Files on Deskspace** | Put your first Files window on workspace 1 when none are already open. |
-| **Deskspace fade (seconds)** | Set the desktop's appearance effect from 0 (off) to 5 seconds. The default is 2.5. |
+| **Deskspace Fade In** | Fade Desktop in over 0.5 seconds. Turn off to use GNOME's normal window-opening effect. |
 | **Keep Files on its current workspace** | Keep Files in place when you maximize, fullscreen, or restore its windows. |
 | **Show Overview on empty workspaces** | Open Activities Overview when you arrive at an empty workspace or its last window leaves. |
 | **Move maximized and fullscreen windows to workspaces** | Separate maximized applications into workspaces and regroup them when restored. |
 | **Use system bell for “Window is ready” alerts** | Sound the system bell instead of showing an attention popup. |
 
-All six switches are on by default; the fade begins at 2.5 seconds. You can turn each one off independently.
+All seven switches are on by default. You can turn each one off independently.
 
 In the **desktop icons and Files** column, you can change icon size and arrangement, choose whether to show Home, Trash, and drives, and adjust options such as single- or double-click and hidden files. Some Files options are shared with GNOME Files.
 

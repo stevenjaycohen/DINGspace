@@ -53,8 +53,13 @@
     <key type="d" name="desktop-fade-duration">
         <range min="0.0" max="5.0"/>
         <default>2.5</default>
-        <summary>Deskspace fade duration</summary>
-        <description>Deskspace fade duration in seconds, adjustable in tenths of a second. Zero disables the fade. Follows the system animation setting.</description>
+        <summary>Legacy Deskspace fade duration</summary>
+        <description>Previous slider value, used only to preserve the on/off choice when upgrading to Deskspace Fade In.</description>
+    </key>
+    <key type="b" name="desktop-fade-in">
+        <default>true</default>
+        <summary>Deskspace Fade In</summary>
+        <description>Fade the desktop in over 0.5 seconds. Follows the system animation setting.</description>
     </key>
     <key type="b" name="maximize-windows-to-workspace">
         <default>true</default>

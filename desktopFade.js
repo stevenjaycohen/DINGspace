@@ -9,11 +9,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
  * disable() stops owned opacity transitions and restores affected actors.
  */
 export class DesktopFade {
-    constructor(waitForOverview = () => false, durationSeconds = () => 2.5) {
+    constructor(waitForOverview = () => false) {
         this._actors = new Map();
         this._windows = new Set();
         this._waitForOverview = waitForOverview;
-        this._durationSeconds = durationSeconds;
     }
 
     enable() {
@@ -69,11 +68,10 @@ export class DesktopFade {
 
     _fade(actor) {
         this._actors.set(actor, 'fading');
-        const duration = Math.round(this._durationSeconds() * 1000);
         // Shell's ease() helper honours the system animation setting.
         actor.ease({
             opacity: 255,
-            duration,
+            duration: 500,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onStopped: () => {
                 if (this._actors.delete(actor))

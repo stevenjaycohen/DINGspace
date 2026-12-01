@@ -128,7 +128,7 @@ export var DesktopManager = class {
             if (key === 'maximize-windows-to-workspace' || key === 'overview-on-empty-workspace' ||
                 key === 'window-attention-system-bell' || key === 'start-on-desktop' ||
                 key === 'open-files-on-desktop' || key === 'keep-files-on-workspace' ||
-                key === 'hide-desktop-from-dock' || key === 'desktop-fade-duration')
+                key === 'hide-desktop-from-dock' || key === 'desktop-fade-duration' || key === 'desktop-fade-in')
                 return;
 
             if (key === 'dark-text-in-labels') {

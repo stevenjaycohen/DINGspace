@@ -59,6 +59,9 @@ export function getSchema(path, schema) {
  * @param {GLib.Schema} gtkSettings
  */
 export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings) {
+    const previousFade = desktopSettings.get_user_value('desktop-fade-duration');
+    if (desktopSettings.get_user_value('desktop-fade-in') === null && previousFade !== null)
+        desktopSettings.set_boolean('desktop-fade-in', previousFade.get_double() > 0);
     const frame = new Gtk.Box({
         orientation: Gtk.Orientation.HORIZONTAL,
         spacing: 24,
@@ -89,7 +92,7 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
         css_classes: ['dim-label'],
     }));
     workspaces.add(buildSwitcher(desktopSettings, 'open-files-on-desktop', _('Open Files on Deskspace')));
-    workspaces.add(buildDesktopFadeSlider(desktopSettings));
+    workspaces.add(buildSwitcher(desktopSettings, 'desktop-fade-in', _('Deskspace Fade In')));
     workspaces.add(new Gtk.Separator({orientation: Gtk.Orientation.HORIZONTAL}));
     workspaces.add(buildSwitcher(desktopSettings, 'keep-files-on-workspace', _('Keep Files on its current workspace')));
     workspaces.add(buildSwitcher(desktopSettings, 'overview-on-empty-workspace', _('Show Overview on empty workspaces')));
@@ -174,32 +177,6 @@ export function preferencesFrame(desktopSettings, nautilusSettings, gtkSettings)
             'always': _('Always'),
         }));
     return frame;
-}
-
-/**
- *
- * @param {Gio.Settings} settings
- */
-export function buildDesktopFadeSlider(settings) {
-    const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4});
-    const label = new Gtk.Label({label: _('Deskspace fade (seconds)'), xalign: 0});
-    const adjustment = new Gtk.Adjustment({lower: 0, upper: 5, step_increment: 0.1, page_increment: 0.5});
-    const slider = new Gtk.Scale({
-        orientation: Gtk.Orientation.HORIZONTAL, adjustment,
-        digits: 1, round_digits: 1, draw_value: true, hexpand: true,
-        tooltip_text: _('Set to 0 to turn the fade off.'),
-    });
-    slider.add_mark(0, Gtk.PositionType.BOTTOM, null);
-    slider.add_mark(5, Gtk.PositionType.BOTTOM, null);
-    const endpoints = new Gtk.Box({orientation: Gtk.Orientation.HORIZONTAL});
-    endpoints.append(new Gtk.Label({label: _('Off'), xalign: 0, css_classes: ['dim-label']}));
-    endpoints.append(new Gtk.Label({label: _('5 secs'), xalign: 1, hexpand: true, css_classes: ['dim-label']}));
-    label.set_mnemonic_widget(slider);
-    settings.bind('desktop-fade-duration', adjustment, 'value', Gio.SettingsBindFlags.DEFAULT);
-    box.append(label);
-    box.append(slider);
-    box.append(endpoints);
-    return box;
 }
 
 /**

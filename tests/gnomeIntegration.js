@@ -85,7 +85,7 @@ export function watchStartup(ExtensionClass) {
     ExtensionClass.prototype.innerEnable = function () {
         record('extension setup');
         enable.call(this);
-        const fade = this.data.workspaceBehaviors._components.find(component => component.key === 'desktop-fade-duration').behavior;
+        const fade = this.data.workspaceBehaviors._components.find(component => component.key === 'desktop-fade-in').behavior;
         const startFade = fade._fade;
         fade._fade = function (actor) {
             record('fade');
@@ -99,7 +99,7 @@ export async function run() {
         if (GLib.getenv('DESKSPACE_TEST_CASE').startsWith('startup')) {
             await waitFor(() => desktop() && surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')) &&
                 !Main.layoutManager._startingUp && events.some(event => event.event === 'fade'));
-            await delay(500);
+            await waitFor(() => surfaces().every(window => window.get_compositor_private()?.opacity === 255));
             const launch = events.find(event => event.event === 'GTK launch');
             const complete = events.find(event => event.event === 'startup-complete');
             const fade = events.find(event => event.event === 'fade');
@@ -133,6 +133,38 @@ export async function run() {
             !startingExtension.data.launchDesktopId && surfaces().length === 0);
         await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
         await waitFor(desktop);
+        if (GLib.getenv('DESKSPACE_TEST_CASE') === 'fade-toggle') {
+            const settings = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj.data.settings;
+            for (const previous of [0, 2.5]) {
+                await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+                await waitFor(() => surfaces().length === 0);
+                settings.set_double('desktop-fade-duration', previous);
+                settings.reset('desktop-fade-in');
+                await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
+                await waitFor(desktop);
+                const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj;
+                check(`Shell preserves legacy fade ${previous === 0 ? 'off' : 'on'}`,
+                    settings.get_boolean('desktop-fade-in') === (previous > 0) &&
+                    extension.data.workspaceBehaviors._components.find(component => component.key === 'desktop-fade-in').running === (previous > 0));
+            }
+            await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+            await waitFor(() => surfaces().length === 0);
+            for (const previous of [0, 2.5]) {
+                settings.set_double('desktop-fade-duration', previous);
+                settings.reset('desktop-fade-in');
+                await command(['gnome-extensions', 'prefs', 'deskspace@stevenjaycohen.com']);
+                const preferences = await waitFor(() => windows().find(window => window.get_title() === 'Deskspace Settings'));
+                check(`preferences preserve legacy fade ${previous === 0 ? 'off' : 'on'} without Desktop running`,
+                    settings.get_user_value('desktop-fade-in') !== null && settings.get_boolean('desktop-fade-in') === (previous > 0));
+                preferences.delete(global.get_current_time());
+                await waitFor(() => !windows().includes(preferences));
+            }
+            settings.set_boolean('desktop-fade-in', false);
+            await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
+            await waitFor(desktop);
+            check('an explicit new off setting overrides the old enabled duration', !settings.get_boolean('desktop-fade-in'));
+            return;
+        }
         if (GLib.getenv('DESKSPACE_TEST_CASE') === 'desktop-shortcuts') {
             await delay(800);
             const keyboard = global.stage.get_context().get_backend().get_default_seat()

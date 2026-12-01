@@ -24,7 +24,7 @@ def child(workspace):
     subprocess.run(['gsettings', 'set', 'org.gnome.mutter', 'workspaces-only-on-primary',
                     os.environ['DESKSPACE_TEST_PRIMARY_ONLY']], check=True)
     for key, value in [('show-home', 'false'), ('show-trash', 'false'), ('show-volumes', 'false'),
-                       ('show-network-volumes', 'false'), ('desktop-fade-duration', '0.1')]:
+                       ('show-network-volumes', 'false'), ('desktop-fade-in', 'true')]:
         subprocess.run(['gsettings', '--schemadir', str(prefix / f'share/gnome-shell/extensions/{uuid}/schemas'),
                         'set', 'org.gnome.shell.extensions.deskspace', key, value], check=True)
     if os.environ['DESKSPACE_TEST_CASE'] == 'startup-overview':
@@ -140,7 +140,7 @@ app.run([]);
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--child', type=Path)
-    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity', 'startup', 'startup-overview', 'desktop-shortcuts'], default='regression')
+    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity', 'startup', 'startup-overview', 'desktop-shortcuts', 'fade-toggle'], default='regression')
     parser.add_argument('--monitors', type=int, choices=[1, 2], default=1)
     parser.add_argument('--report', type=Path)
     parser.add_argument('--all-monitor-workspaces', action='store_true')

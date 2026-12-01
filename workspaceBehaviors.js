@@ -151,11 +151,9 @@ export class WorkspaceBehaviors {
                 running: false,
             },
             {
-                key: 'desktop-fade-duration',
-                enabled: () => settings.get_double('desktop-fade-duration') > 0,
+                key: 'desktop-fade-in',
                 behavior: new DesktopFade(
-                    () => settings.get_boolean('start-on-desktop') && startupViewPending(),
-                    () => settings.get_double('desktop-fade-duration')),
+                    () => settings.get_boolean('start-on-desktop') && startupViewPending()),
                 running: false,
             },
         ];
@@ -186,7 +184,7 @@ export class WorkspaceBehaviors {
                 [ExtensionState.ACTIVE, ExtensionState.ACTIVATING].includes(standalone.state);
             const enabled = component.enabled ? component.enabled() : this._settings.get_boolean(component.key);
             // Prepare the fade early; workspace policies still start when Shell is ready.
-            const ready = !Main.layoutManager._startingUp || component.key === 'desktop-fade-duration';
+            const ready = !Main.layoutManager._startingUp || component.key === 'desktop-fade-in';
             const shouldRun = enabled && !standaloneActive && ready;
             if (shouldRun === component.running)
                 continue;

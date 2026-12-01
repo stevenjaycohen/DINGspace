@@ -648,7 +648,7 @@ async function behaviorsFixture(activeIndex = 0, primaryOnly = true) {
     const settings = Object.assign(new Signals(), {
         values: {'maximize-windows-to-workspace': true, 'overview-on-empty-workspace': true,
             'window-attention-system-bell': false, 'keep-files-on-workspace': true,
-            'open-files-on-desktop': false, 'hide-desktop-from-dock': false, 'desktop-fade-duration': 0},
+            'open-files-on-desktop': false, 'hide-desktop-from-dock': false, 'desktop-fade-in': false},
         get_boolean(key) { return this.values[key]; },
         set_boolean(key, value) { this.values[key] = value; this.emit(`changed::${key}`, key); },
         get_double(key) { return this.values[key]; },
@@ -811,13 +811,13 @@ test('Files grouping leaves the dock alone while fade remains configurable', asy
     controller.enable();
     const running = key => controller._components.find(component => component.key === key).running;
     assert.equal(controller._components.some(component => component.key === 'hide-desktop-from-dock'), false);
-    assert.equal(running('desktop-fade-duration'), false);
-    f.settings.set_double('desktop-fade-duration', 3);
-    assert.equal(running('desktop-fade-duration'), true);
-    f.settings.set_double('desktop-fade-duration', 0.1);
-    assert.equal(running('desktop-fade-duration'), true);
-    f.settings.set_double('desktop-fade-duration', 0);
-    assert.equal(running('desktop-fade-duration'), false);
+    assert.equal(running('desktop-fade-in'), false);
+    f.settings.set_boolean('desktop-fade-in', true);
+    assert.equal(running('desktop-fade-in'), true);
+    f.settings.set_boolean('desktop-fade-in', true);
+    assert.equal(running('desktop-fade-in'), true);
+    f.settings.set_boolean('desktop-fade-in', false);
+    assert.equal(running('desktop-fade-in'), false);
     assert.equal(running('maximize-windows-to-workspace'), true);
     controller.disable();
     assert.ok(controller._components.every(component => !component.running));
@@ -827,10 +827,10 @@ test('Files grouping leaves the dock alone while fade remains configurable', asy
 test('only fade preparation starts early; workspace policies wait for Shell readiness', async () => {
     const f = await behaviorsFixture();
     f.Main.layoutManager._startingUp = true;
-    f.settings.set_double('desktop-fade-duration', 2.5);
+    f.settings.set_boolean('desktop-fade-in', true);
     const controller = new f.WorkspaceBehaviors(f.settings);
     controller.enable();
-    assert.deepEqual(Array.from(controller._components.filter(component => component.running), component => component.key), ['desktop-fade-duration']);
+    assert.deepEqual(Array.from(controller._components.filter(component => component.running), component => component.key), ['desktop-fade-in']);
     f.Main.layoutManager._startingUp = false;
     f.Main.layoutManager.emit('startup-complete');
     assert.equal(controller._components.find(component => component.key === 'maximize-windows-to-workspace').running, true);
@@ -1701,7 +1701,7 @@ test('desktop fade skips the normal opening effect before map and animates only 
     f.windowManager.emit('map', actor);
     assert.equal(actor.opacity, 0);
     assert.equal(actor.animation.opacity, 255);
-    assert.equal(actor.animation.duration, 2500);
+    assert.equal(actor.animation.duration, 500);
     assert.equal(actor.animation.scale_x, undefined);
     assert.equal(actor.scale_x, 1);
     assert.equal(actor.scale_y, 1);
@@ -1722,19 +1722,15 @@ test('disabling desktop fade before map restores the prepared surface', async ()
     assert.equal(actor.signals.size, 0);
 });
 
-test('desktop fade reads fractional and maximum durations for each new surface', async () => {
+test('desktop fade always uses half a second on every monitor', async () => {
     const f = await fadeFixture();
-    let seconds = 0.1;
-    f.fade._durationSeconds = () => seconds;
     f.fade.enable();
     const first = f.actor();
     f.windowManager.emit('map', first);
-    assert.equal(first.animation.duration, 100);
-    seconds = 5;
+    assert.equal(first.animation.duration, 500);
     const second = f.actor('Deskspace Monitor 2');
     f.windowManager.emit('map', second);
-    assert.equal(second.animation.duration, 5000);
-    assert.equal(first.animation.duration, 100, 'an existing fade keeps its selected duration');
+    assert.equal(second.animation.duration, 500);
     f.fade.disable();
 });
 

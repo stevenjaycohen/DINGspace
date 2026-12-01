@@ -46,12 +46,27 @@ async function run(window) {
         const schema = Gio.SettingsSchemaSource.get_default().lookup(id, true);
         return schema ? new Gio.Settings({settings_schema: schema}) : null;
     };
-    const frame = Prefs.preferencesFrame(Prefs.getSchema(root, 'org.gnome.shell.extensions.deskspace'),
+    const desktopSettings = Prefs.getSchema(root, 'org.gnome.shell.extensions.deskspace');
+    const frame = Prefs.preferencesFrame(desktopSettings,
         shared('org.gnome.nautilus.preferences'), shared('org.gtk.Settings.FileChooser'));
     check('GTK preferences builds the shared two-column frame',
         frame.get_first_child() && frame.get_first_child().get_next_sibling() &&
         !frame.get_first_child().get_next_sibling().get_next_sibling());
     window.set_child(frame);
+    const workspaceColumn = frame.get_first_child();
+    let fadeSwitch;
+    let hasSlider = false;
+    for (let row = workspaceColumn.get_first_child(); row; row = row.get_next_sibling()) {
+        if (row.get_first_child?.() instanceof Gtk.Label && row.get_first_child().get_label() === 'Deskspace Fade In')
+            fadeSwitch = row.get_last_child();
+        for (let child = row.get_first_child(); child; child = child.get_next_sibling())
+            hasSlider ||= child instanceof Gtk.Scale;
+    }
+    check('Deskspace Fade In is a switch with no slider', fadeSwitch instanceof Gtk.Switch && !hasSlider);
+    fadeSwitch.set_active(false);
+    check('Fade In switch disables the setting', !desktopSettings.get_boolean('desktop-fade-in'));
+    fadeSwitch.set_active(true);
+    check('Fade In switch enables the setting', desktopSettings.get_boolean('desktop-fade-in'));
     DBus.init(app);
     await waitFor(() => DBus.NautilusFileOperations2.isAvailable);
 
