@@ -1,4 +1,41 @@
-# Packaging and integration validation — 2026-11-29
+# Packaging and integration validation — 2026-11-30
+
+## Closing applications across workspaces
+
+The close path now prefers a surviving application on another occupied workspace
+before falling back to Deskspace. It leaves a normally focused application alone;
+background closes do not switch workspaces. Minimized applications still count as
+open. Explicit Alt-Tab/Overview activation of Deskspace is unchanged.
+
+The maximize handler no longer treats destruction as restoration: it clears its
+tracking without reordering workspaces or moving surviving windows. The desktop
+controller makes the focus choice in a single idle callback after Mutter removes
+the closing window; disable cancels that callback and disconnects its signal.
+
+Native verification also exposed a positioning timer race: `move_frame()` can emit
+`position-changed` and schedule a new source before the old callback returns.
+Clearing the old source ID before moving retains ownership of the new source, so
+disable can cancel it. A focused regression exercises this reentrant sequence.
+
+The original ZIP failed both new native close-navigation assertions (47/49 passed).
+The baseline remained on an empty workspace with Overview rather than selecting
+the surviving application; code inspection also found that the old maximized-close
+path could reorder workspace 1 before considering later occupied workspaces.
+
+Final JavaScript regression results: 124/124 passed. Python packaging tests: 17/17
+passed, including fresh archive/source parity. Syntax checks passed for 44 tracked
+JavaScript and six Python files. The single ZIP was rebuilt. Native tests use a
+private GNOME 51 Wayland session and `Meta.Window.delete()` on real GTK windows;
+the physical Ctrl+Shift+W shortcut still needs confirmation in a normal session.
+The user's running extension and settings were not changed by these checks.
+
+Both final two-monitor configurations passed 49/49 native assertions with no
+JavaScript errors in their Shell logs: workspaces on the primary monitor only,
+and workspaces on all monitors. Reports are
+`/tmp/deskspace-close-focus-primary-verified.json` and
+`/tmp/deskspace-close-focus-all-verified.json`. The earlier all-monitor run passed
+its assertions but logged the positioning timer error; the final runs include
+the timer correction. `git diff --check` passed.
 
 ## Daily-use lifecycle logging
 

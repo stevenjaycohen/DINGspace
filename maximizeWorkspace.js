@@ -310,7 +310,9 @@ export class MaximizeWorkspaceBehavior {
         delete this._windowidsSizeChange[id];
         if (win.window_type !== Meta.WindowType.NORMAL)
             return;
-        this.backto(win, true);
+        // Closing is not a restore: leave surviving windows and workspace order
+        // alone. The desktop controller selects the next occupied workspace.
+        delete this._windowidsMaximized[id];
     }
 
     window_manager_size_change(act, change, rectold) {

@@ -184,9 +184,24 @@ export async function run() {
             desktop().get_workspace().index() === 0);
         app.unmaximize();
         await delay(800);
+        app.maximize();
+        await delay(800);
+        // Make Deskspace the focus fallback, with another app still open on a
+        // different workspace. Closing this window must prefer that app.
+        app.change_workspace(global.workspace_manager.get_workspace_by_index(
+            global.workspace_manager.n_workspaces - 1));
+        Main.activateWindow(desktop());
+        await delay(300);
+        Main.activateWindow(app);
+        await delay(600);
         app.delete(global.get_current_time());
+        await delay(800);
+        check('closing an app prefers a remaining app on another workspace over Deskspace',
+            global.display.focus_window === files && global.workspace_manager.get_active_workspace() === files.get_workspace());
         files.delete(global.get_current_time());
         await delay(800);
+        check('closing the final app returns to Deskspace',
+            global.workspace_manager.get_active_workspace() === desktop().get_workspace());
         check('dynamic workspaces retain Desktop as workspace 1 after apps close', desktop().get_workspace().index() === 0);
         await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
         await waitFor(() => surfaces().length === 0);

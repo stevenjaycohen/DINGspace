@@ -51,10 +51,12 @@ class ManageWindow {
             GLib.source_remove(this._moveIntoPlaceID);
 
         this._moveIntoPlaceID = GLib.timeout_add(GLib.PRIORITY_LOW, 250, () => {
+            // move_frame can emit position-changed and queue the next move.
+            // Clear this source first so we retain that new source for cleanup.
+            this._moveIntoPlaceID = 0;
             if (this._fixed && (this._x !== null) && (this._y !== null))
                 this._window.move_frame(true, this._x, this._y);
 
-            this._moveIntoPlaceID = 0;
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -234,6 +236,7 @@ export class EmulateX11WindowType {
         this._waylandClient = null;
         this._monitorData = [];
         this._desktopWorkspace = null;
+        this._closeFocusId = 0;
     }
 
     setMonitorData(data) {
@@ -257,6 +260,34 @@ export class EmulateX11WindowType {
 
     enable() {
         this.holdDesktopWorkspace();
+        global.window_manager.connectObject('destroy', (_manager, actor) => {
+            const window = actor.meta_window;
+            if (window.customJS_ding?._desktopConfigured || window.skip_taskbar ||
+                window.get_window_type() !== Meta.WindowType.NORMAL ||
+                window.get_workspace() !== global.workspace_manager.get_active_workspace())
+                return;
+            if (this._closeFocusId)
+                GLib.source_remove(this._closeFocusId);
+            // Let Mutter finish removing the closing window before reading its
+            // MRU list. Deskspace is a normal window for Alt-Tab, but should be
+            // the close-window fallback only after other workspaces are empty.
+            this._closeFocusId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                this._closeFocusId = 0;
+                const focused = global.display.focus_window;
+                if (focused && focused !== window && !focused.customJS_ding?._desktopConfigured)
+                    return GLib.SOURCE_REMOVE;
+                const remaining = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null)
+                    .filter(candidate => candidate !== window && !candidate.customJS_ding?._desktopConfigured &&
+                        !candidate.skip_taskbar);
+                const target = remaining.find(candidate => candidate.get_workspace() !== this._desktopWorkspace) ??
+                    remaining[0] ?? this._windowList.find(candidate => candidate.get_title() === 'Deskspace');
+                if (target) {
+                    Main.overview.hide();
+                    Main.activateWindow(target);
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        }, this);
         console.log('Deskspace: desktop assigned to workspace 1');
         global.workspace_manager.connectObject(
             'active-workspace-changed', () => {
@@ -290,6 +321,11 @@ export class EmulateX11WindowType {
     }
 
     disable() {
+        global.window_manager.disconnectObject(this);
+        if (this._closeFocusId) {
+            GLib.source_remove(this._closeFocusId);
+            this._closeFocusId = 0;
+        }
         global.workspace_manager.disconnectObject(this);
         for (const window of this._windowList)
             this._clearWindow(window);

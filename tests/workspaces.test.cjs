@@ -53,7 +53,7 @@ async function fixture(activeIndex = 1, logConsole = console) {
     const timers = new Map();
     let timerId = 0;
     const held = [];
-    const Meta = {WindowType: {NORMAL: 0, DESKTOP: 1}, MaximizeFlags: {BOTH: 3},
+    const Meta = {WindowType: {NORMAL: 0, DESKTOP: 1}, TabList: {NORMAL_ALL: 0}, MaximizeFlags: {BOTH: 3},
         SizeChange: {MAXIMIZE: 1, UNMAXIMIZE: 2, FULLSCREEN: 3, UNFULLSCREEN: 4}};
     const GLib = {
         PRIORITY_LOW: 0, PRIORITY_DEFAULT: 0, PRIORITY_DEFAULT_IDLE: 200, SOURCE_REMOVE: false,
@@ -64,6 +64,7 @@ async function fixture(activeIndex = 1, logConsole = console) {
     const overview = Object.assign(new Signals(), {
         visible: false, shown: 0,
         show() { this.visible = true; this.shown++; },
+        hide() { this.visible = false; },
     });
     const extensionManager = Object.assign(new Signals(), {
         extensions: new Map(),
@@ -71,6 +72,7 @@ async function fixture(activeIndex = 1, logConsole = console) {
     });
     const Main = {
         overview, extensionManager,
+        activateWindow(window) { manager.active = window.get_workspace(); display.focus_window = window; },
         layoutManager: {primaryIndex: 0},
         wm: {keepWorkspaceAlive: (workspace, duration) => held.push({workspace, duration})},
     };
@@ -134,6 +136,7 @@ async function fixture(activeIndex = 1, logConsole = console) {
         },
     });
     display.get_workspace_manager = () => manager;
+    display.get_tab_list = () => actors.map(actor => actor.get_meta_window());
     display.get_primary_monitor = () => 0;
     for (const workspace of workspaces) {
         workspace.index = () => workspaces.indexOf(workspace);
@@ -213,6 +216,98 @@ async function fixture(activeIndex = 1, logConsole = console) {
         },
     };
 }
+
+test('closing the active app prefers a surviving workspace over Deskspace', async () => {
+    const f = await fixture(1);
+    const desktop = f.add(new f.Window());
+    const closing = new f.Window('Editor', false, false);
+    const onDesktop = new f.Window('Browser', false, false);
+    onDesktop.workspace = f.workspaces[0];
+    const remaining = new f.Window('Terminal', false, false);
+    remaining.workspace = f.workspaces[2];
+    f.display.focus_window = closing;
+    f.windowManager.emit('destroy', {meta_window: closing});
+    // Mutter may briefly give focus to its normal desktop window as it closes.
+    f.display.focus_window = desktop;
+    f.flush();
+    assert.equal(f.manager.active, f.workspaces[2]);
+    assert.equal(f.display.focus_window, remaining);
+    assert.equal(f.manager.reorders, 0);
+    assert.equal(onDesktop.workspace, f.workspaces[0]);
+    f.emulator.disable();
+});
+
+test('closing the final app returns to Deskspace without changing its Alt-Tab entry', async () => {
+    const f = await fixture(1);
+    const desktop = f.add(new f.Window());
+    const closing = new f.Window('Editor', false, false);
+    f.display.focus_window = closing;
+    f.windowManager.emit('destroy', {meta_window: closing});
+    f.display.focus_window = null;
+    f.flush();
+    assert.equal(f.display.focus_window, desktop);
+    assert.equal(f.manager.active, f.workspaces[0]);
+    assert.equal(desktop.skip_taskbar, false);
+    f.emulator.disable();
+});
+
+test('a minimized app on another workspace still counts as open after a close', async () => {
+    const f = await fixture(1);
+    f.add(new f.Window());
+    const closing = new f.Window('Editor', false, false);
+    const remaining = new f.Window('Terminal', false, false);
+    remaining.workspace = f.workspaces[2];
+    remaining.minimized = true;
+    f.windowManager.emit('destroy', {meta_window: closing});
+    f.display.focus_window = null;
+    f.flush();
+    assert.equal(f.display.focus_window, remaining);
+    assert.equal(f.manager.active, f.workspaces[2]);
+    f.emulator.disable();
+});
+
+test('background closes and explicit application focus do not trigger workspace jumps', async () => {
+    const f = await fixture(1);
+    f.add(new f.Window());
+    f.flush();
+    const closing = new f.Window('Editor', false, false);
+    closing.workspace = f.workspaces[2];
+    f.windowManager.emit('destroy', {meta_window: closing});
+    assert.equal(f.timers.size, 0);
+    closing.workspace = f.workspaces[1];
+    f.windowManager.emit('destroy', {meta_window: closing});
+    const selected = new f.Window('Terminal', false, false);
+    f.display.focus_window = selected;
+    f.flush();
+    assert.equal(f.display.focus_window, selected);
+    assert.equal(f.manager.active, f.workspaces[1]);
+    f.emulator.disable();
+});
+
+test('disable cancels pending close navigation and disconnects its handler', async () => {
+    const f = await fixture(1);
+    f.add(new f.Window());
+    f.flush();
+    const closing = new f.Window('Editor', false, false);
+    f.windowManager.emit('destroy', {meta_window: closing});
+    assert.equal(f.timers.size, 1);
+    f.emulator.disable();
+    assert.equal(f.timers.size, 0);
+    assert.equal(f.windowManager.signals.size, 0);
+    f.flush();
+    assert.equal(f.manager.active, f.workspaces[1]);
+});
+
+test('disable cancels positioning queued reentrantly by move_frame', async () => {
+    const f = await fixture();
+    const desktop = f.add(new f.Window());
+    desktop.move_frame = () => desktop.emit('position-changed');
+    f.flush();
+    assert.equal(f.timers.size, 1, 'position-changed queued another positioning source');
+    f.emulator.disable();
+    assert.equal(f.timers.size, 0, 'the reentrant source must still be owned at disable');
+    f.flush();
+});
 
 test('primary surface stays on workspace 1 and remains available to native Alt-Tab', async () => {
     const f = await fixture();
@@ -463,7 +558,7 @@ test('first Files window opens on Desktop; remapping and additional windows stay
     assert.equal(reopened.workspace, f.workspaces[0], 'closing all browsers resets first-window placement');
     behavior.disable();
     assert.equal(reopened.signals.size, 0);
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
 });
 
 test('existing minimized Files windows prevent first-window placement and are never moved', async () => {
@@ -540,7 +635,7 @@ test('Open Files on Deskspace toggles live without moving existing browser windo
     f.windowManager.emit('map', {meta_window: other});
     assert.equal(other.workspace, f.workspaces[2]);
     controller.disable();
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
 });
 
 test('Keep Files on its workspace toggles live without undoing existing placements', async () => {
@@ -591,10 +686,10 @@ test('workspace behavior preferences toggle independently and clean up on disabl
     const f = await behaviorsFixture();
     const controller = new f.WorkspaceBehaviors(f.settings);
     controller.enable();
-    assert.equal(f.windowManager.signals.size, 6);
+    assert.equal(f.windowManager.signals.size, 7, 'six optional handlers plus the desktop close handler');
     assert.equal(f.Main.overview.signals.size, 1);
     f.settings.set_boolean('maximize-windows-to-workspace', false);
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
     assert.equal(f.Main.overview.signals.size, 0);
     f.switchTo(1);
     f.flush();
@@ -605,14 +700,14 @@ test('workspace behavior preferences toggle independently and clean up on disabl
     f.flush();
     assert.equal(f.Main.overview.shown, 1);
     f.settings.set_boolean('maximize-windows-to-workspace', true);
-    assert.equal(f.windowManager.signals.size, 6);
+    assert.equal(f.windowManager.signals.size, 7, 'six optional handlers plus the desktop close handler');
     controller.disable();
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
     assert.equal(f.Main.extensionManager.signals.size, 0);
     assert.equal(f.settings.signals.size, 0);
     assert.equal(f.timers.size, 0);
     controller.enable();
-    assert.equal(f.windowManager.signals.size, 6);
+    assert.equal(f.windowManager.signals.size, 7, 'six optional handlers plus the desktop close handler');
     controller.disable();
 });
 
@@ -623,18 +718,18 @@ test('active standalone extensions prevent duplicate handling and hand off when 
     for (const uuid of uuids)
         f.Main.extensionManager.extensions.set(uuid, {uuid, state: 1});
     controller.enable();
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
     assert.equal(f.timers.size, 0);
     for (const uuid of uuids) {
         const extension = {uuid, state: 2};
         f.Main.extensionManager.extensions.set(uuid, extension);
         f.Main.extensionManager.emit('extension-state-changed', extension);
     }
-    assert.equal(f.windowManager.signals.size, 6);
+    assert.equal(f.windowManager.signals.size, 7, 'six optional handlers plus the desktop close handler');
     const activating = {uuid: uuids[0], state: 8};
     f.Main.extensionManager.extensions.set(activating.uuid, activating);
     f.Main.extensionManager.emit('extension-state-changed', activating);
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
     assert.equal(controller._components[1].running, true);
     controller.disable();
     assert.equal(f.timers.size, 0);
@@ -810,6 +905,25 @@ test('directly separated windows stay minimized and are not moved after destruct
     f.windowManager.emit('destroy', {meta_window: application});
     assert.equal(Object.keys(behavior._windowidsMaximized).length, 0);
     behavior.disable();
+});
+
+test('closing a maximized app never reorders Deskspace ahead of surviving apps', async () => {
+    const f = await behaviorsFixture(1);
+    const desktop = f.add(new f.Window());
+    const closing = new f.Window('Editor', false, false);
+    const remaining = new f.Window('Terminal', false, false);
+    remaining.workspace = f.workspaces[2];
+    const behavior = new f.MaximizeWorkspaceBehavior();
+    behavior.enable();
+    f.flush();
+    behavior._windowidsMaximized[closing.get_id()] = 'reorder';
+    f.windowManager.emit('destroy', {meta_window: closing});
+    assert.equal(f.manager.reorders, 0);
+    assert.equal(desktop.workspace, f.workspaces[0]);
+    assert.equal(remaining.workspace, f.workspaces[2]);
+    assert.equal(Object.keys(behavior._windowidsMaximized).length, 0);
+    behavior.disable();
+    f.emulator.disable();
 });
 
 test('fullscreen application separates from Desktop and regroups on restore', async () => {
@@ -1420,7 +1534,7 @@ test('desktop fade can prepare from actor creation and restores visibility if di
     assert.equal(actor.opacity, 255);
     assert.equal(actor.signals.size, 0);
     assert.equal(f.windowGroup.signals.size, 0);
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
     assert.equal(f.fade._actors.size, 0);
 });
 
@@ -1550,7 +1664,7 @@ test('Overview visibility relay creates no preview actors and cleans up when dis
     relay.disable();
     assert.deepEqual(changes, [true, false, true, false]);
     assert.equal(f.Main.overview.signals.size, 0);
-    assert.equal(f.windowManager.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, 1, 'only the desktop close handler remains');
     f.Main.overview.visible = true;
     relay.enable();
     assert.equal(relay.active, true);
