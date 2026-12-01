@@ -9,8 +9,8 @@ Deskspace takes a cue from the Workspace Manager in NeXTSTEP and OPENSTEP: the d
 ## What Deskspace does
 
 - **Gives your desktop its own workspace.** Your icons stay on workspace 1 instead of appearing behind every workspace.
-- **Makes the desktop easy to return to.** Find **Deskspace** under **Files** in Alt-Tab, select its preview in Activities Overview, or use your normal workspace shortcuts.
-- **Keeps Files close by.** Your first GNOME Files window opens on the desktop workspace. You can maximize it without being moved away.
+- **Makes the desktop easy to return to.** The desktop belongs to **Files** in Alt-Tab and Activities Overview, and you can always switch back to workspace 1 with your usual shortcuts.
+- **Keeps Files close by.** Your first new GNOME Files browser window opens on the desktop workspace. You can maximize it without being moved away.
 - **Makes room for other applications.** When you maximize or fullscreen an app, Deskspace can give it a workspace of its own. Restoring the window brings it back together with your other work.
 - **Keeps familiar desktop features.** Arrange icons, drag and drop files, use context menus and thumbnails, and select multiple files. You can show Home, Trash, external drives, and network locations.
 - **Works with multiple monitors.** Desktop icons stay associated with your desktop workspace across your displays.
@@ -42,17 +42,19 @@ Building from source? See [CONTRIBUTING.md](CONTRIBUTING.md#install-from-source)
 
 ### Switch back whenever you need it
 
-Deskspace appears in Activities Overview like a normal window, showing your desktop and icons together. In Alt-Tab, it shares the **Files** application group with Nautilus browser windows. GNOME's **current workspace only** Alt-Tab setting can hide windows on other workspaces. Your workspace shortcuts and Overview will still work.
+In Activities Overview, your desktop appears on workspace 1 as a window belonging to **Files**, not as a separate Deskspace application. It shows your desktop background and icons together. Alt-Tab also groups the desktop with any Nautilus browser windows under **Files**.
 
-Files stays in the dock even when Desktop is its only window. Selecting Files then returns you to Desktop; use Files' **New Window** action to open a browser. Closing the last browser leaves Desktop available under Files.
+When the desktop is the only Files window, selecting **Files** in the dock brings you back to the desktop. Choose **New Window** from Files' menu to open a browser instead. Closing the last browser window leaves the desktop available under Files.
+
+If GNOME's Alt-Tab setting shows only windows on the current workspace, the desktop may not appear in the switcher from another workspace. Use Activities Overview or your normal workspace shortcuts to reach workspace 1.
 
 ### Keep Files on your desktop workspace
 
-When no Files windows are open, opening **Files** places its first window on workspace 1. Deskspace doesn't open Files automatically at login.
+When you open a **new Files browser window** and no browser windows are already open, Deskspace places it on workspace 1. The desktop window itself doesn't count as an open browser. Deskspace doesn't launch a browser automatically at login.
 
-Maximize Files, make it fullscreen, or restore its window: it stays on its current workspace. You can move a Files window elsewhere if you want, and any Files windows you already had open stay where you put them.
+Maximize a Files browser window, make it fullscreen, or restore it: it stays on its current workspace. You can move a browser window elsewhere if you want, and any browser windows already open stay where you put them.
 
-Once you've closed every Files window, the next one you open starts on Deskspace again. Both behaviors are optional.
+After you close all browser windows, the next new browser window starts on workspace 1 again. You can turn off this behavior and the separate option that keeps Files windows on their current workspaces.
 
 ### Give applications room to work
 
@@ -64,7 +66,7 @@ When you close an application, Deskspace prefers another open application on an 
 
 In NeXTSTEP and OPENSTEP, the **Workspace Manager** brought together the desktop, file management, and application navigation. Its **File Viewer** let you browse folders and open documents, while the **Dock** kept Workspace Manager within easy reach. You didn't have to think of your desktop and file browser as unrelated applications; they belonged to the same working environment.
 
-Deskspace draws on that idea without trying to reproduce NeXT's appearance or replace GNOME. Your desktop is a real, accessible GNOME workspace. Its window joins Nautilus browser windows under **Files** in Alt-Tab, and the Files icon remains in the dock even when you've closed the last browser window. Choose Files to return to the desktop; use **New Window** when you want to browse folders. Open Files when no browser is running, and its first window starts on your desktop workspace (unless you've turned that option off).
+Deskspace draws on that idea without trying to reproduce NeXT's appearance or replace GNOME. Your desktop is a real, accessible GNOME workspace. GNOME presents the desktop window as part of **Files** in Alt-Tab and Activities Overview, and the Files icon remains in the dock even after you've closed the last browser window. When only the desktop is left, choose Files to return to it; use **New Window** to browse folders. A new Files browser window starts on the desktop workspace when no other browser windows are open (unless you've turned that option off).
 
 GNOME still controls workspaces and Activities Overview, and Nautilus remains your file browser. Deskspace simply makes the desktop feel like somewhere you can leave, return to, and work from—not a backdrop you have to uncover.
 
@@ -120,9 +122,9 @@ Deskspace displays and manages the files in your existing Desktop folder. Turnin
 
 Yes. Leave it installed but disabled while Deskspace is running. Desktop icon positions may be shared through file metadata, so rearranging icons in one extension can affect their positions when you switch.
 
-**What if Alt-Tab doesn't show Deskspace?**
+**Why isn't Deskspace a separate application in Alt-Tab or Activities Overview?**
 
-Look under the Files application group. Also check whether GNOME is set to show windows only from the current workspace. Use Activities Overview or your workspace shortcuts to return to workspace 1.
+The desktop window is grouped with **Files** rather than shown as a separate Deskspace app. In Alt-Tab, find it within Files. In Activities Overview, look for the Files window on workspace 1. If Alt-Tab shows only the current workspace, use Overview or your workspace shortcuts to return to your desktop.
 
 **Will Deskspace take over all my workspaces?**
 
