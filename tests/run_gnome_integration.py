@@ -27,6 +27,9 @@ def child(workspace):
                        ('show-network-volumes', 'false'), ('desktop-fade-duration', '0.1')]:
         subprocess.run(['gsettings', '--schemadir', str(prefix / f'share/gnome-shell/extensions/{uuid}/schemas'),
                         'set', 'org.gnome.shell.extensions.deskspace', key, value], check=True)
+    if os.environ['DESKSPACE_TEST_CASE'] == 'startup-overview':
+        subprocess.run(['gsettings', '--schemadir', str(prefix / f'share/gnome-shell/extensions/{uuid}/schemas'),
+                        'set', 'org.gnome.shell.extensions.deskspace', 'start-on-desktop', 'false'], check=True)
     with (workspace / 'shell.log').open('w') as log:
         command = ['gnome-shell', '--wayland', '--headless', '--no-x11', '--force-animations',
                    '--wayland-display=ds-test', '--virtual-monitor=1600x1000']
@@ -60,8 +63,19 @@ def run(case, monitors, report, all_monitor_workspaces):
             for info in archive.infolist():
                 (extension / info.filename).chmod((info.external_attr >> 16) & 0o777)
         subprocess.run(['glib-compile-schemas', str(extension / 'schemas')], check=True)
+        if case.startswith('startup'):
+            # Model a normal login after Deskspace has already registered its
+            # descriptor. The full regression case covers fresh registration.
+            applications = prefix / 'share/applications'
+            applications.mkdir(parents=True)
+            name = 'com.stevenjaycohen.deskspace.desktop'
+            (applications / name).write_bytes((extension / name).read_bytes())
         entry = prefix / 'share/gnome-shell/extensions/deskspace@stevenjaycohen.com/extension.js'
-        entry.write_text(entry.read_text() + f"\nimport('{(REPO / 'tests/gnomeIntegration.js').as_uri()}').then(probe => probe.run());\n")
+        probe = (REPO / 'tests/gnomeIntegration.js').as_uri()
+        if case.startswith('startup'):
+            entry.write_text(entry.read_text() + f"\nimport * as startupProbe from '{probe}';\nstartupProbe.watchStartup(Deskspace);\nstartupProbe.run();\n")
+        else:
+            entry.write_text(entry.read_text() + f"\nimport('{probe}').then(probe => probe.run());\n")
         config = workspace / 'config'
         config.mkdir()
         directories = ['Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Videos', 'Templates', 'PublicShare']
@@ -126,7 +140,7 @@ app.run([]);
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--child', type=Path)
-    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity'], default='regression')
+    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity', 'startup', 'startup-overview'], default='regression')
     parser.add_argument('--monitors', type=int, choices=[1, 2], default=1)
     parser.add_argument('--report', type=Path)
     parser.add_argument('--all-monitor-workspaces', action='store_true')

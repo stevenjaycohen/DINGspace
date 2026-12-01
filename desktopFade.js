@@ -3,8 +3,9 @@ import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 /**
- * Fade only newly mapped, authenticated desktop surfaces. When startup will leave
- * Overview, wait for it to hide so the fade is visible on the desktop itself.
+ * Fade only newly mapped, authenticated desktop surfaces. GTK can be ready before
+ * Shell finishes startup; hold opacity until then. When startup will leave Overview,
+ * also wait for it to hide so the fade is visible on the desktop itself.
  * disable() stops owned opacity transitions and restores affected actors.
  */
 export class DesktopFade {
@@ -21,8 +22,16 @@ export class DesktopFade {
         global.window_group.connectObject('child-added', (_group, actor) => this._prepare(actor), this);
         global.display.connectObject('window-created', (_display, window) => this._watchWindow(window), this);
         Main.overview.connectObject('hidden', () => {
+            if (Main.layoutManager._startingUp)
+                return;
             for (const [actor, phase] of this._actors) {
                 if (phase === 'waiting')
+                    this._fade(actor);
+            }
+        }, this);
+        Main.layoutManager.connectObject('startup-complete', () => {
+            for (const [actor, phase] of this._actors) {
+                if (phase === 'startup' || (phase === 'waiting' && !Main.overview.visible))
                     this._fade(actor);
             }
         }, this);
@@ -32,7 +41,9 @@ export class DesktopFade {
                 return;
             actor.opacity = 0;
             const waiting = [...this._actors.values()].includes('waiting');
-            if (Main.overview.visible && (this._waitForOverview() || waiting)) {
+            if (Main.layoutManager._startingUp) {
+                this._actors.set(actor, this._waitForOverview() || waiting ? 'waiting' : 'startup');
+            } else if (Main.overview.visible && (this._waitForOverview() || waiting)) {
                 this._actors.set(actor, 'waiting');
             } else {
                 this._fade(actor);
@@ -87,6 +98,7 @@ export class DesktopFade {
         global.display.disconnectObject(this);
         global.window_manager.disconnectObject(this);
         Main.overview.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
         for (const window of this._windows)
             window.disconnectObject(this);
         this._windows.clear();

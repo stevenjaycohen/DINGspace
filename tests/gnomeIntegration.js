@@ -69,8 +69,54 @@ async function waitFor(predicate, timeout = 10000) {
     throw new Error('Timed out waiting for integration condition');
 }
 
+// Installed only into the disposable copy, before Shell enables the extension.
+// Record actual cold-start ordering without adding production timers or logs.
+export function watchStartup(ExtensionClass) {
+    const record = event => events.push({event, microseconds: GLib.get_monotonic_time(),
+        startingUp: Main.layoutManager._startingUp, overview: Main.overview.visible});
+    connections.push([Main.layoutManager, Main.layoutManager.connect('startup-complete', () => record('startup-complete'))]);
+    const launch = ExtensionClass.prototype._launchDesktopProcess;
+    ExtensionClass.prototype._launchDesktopProcess = function (application) {
+        record('GTK launch');
+        return launch.call(this, application);
+    };
+    const enable = ExtensionClass.prototype.innerEnable;
+    ExtensionClass.prototype.innerEnable = function () {
+        record('extension setup');
+        enable.call(this);
+        const fade = this.data.workspaceBehaviors._components.find(component => component.key === 'desktop-fade-duration').behavior;
+        const startFade = fade._fade;
+        fade._fade = function (actor) {
+            record('fade');
+            return startFade.call(this, actor);
+        };
+    };
+}
+
 export async function run() {
     try {
+        if (GLib.getenv('DESKSPACE_TEST_CASE').startsWith('startup')) {
+            await waitFor(() => desktop() && surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')) &&
+                !Main.layoutManager._startingUp && events.some(event => event.event === 'fade'));
+            await delay(500);
+            const launch = events.find(event => event.event === 'GTK launch');
+            const complete = events.find(event => event.event === 'startup-complete');
+            const fade = events.find(event => event.event === 'fade');
+            const onDesktop = GLib.getenv('DESKSPACE_TEST_CASE') !== 'startup-overview';
+            check('GTK launch overlaps Shell startup', launch.startingUp && launch.microseconds < complete.microseconds);
+            check('fade waits until Shell startup is complete', !fade.startingUp && fade.microseconds >= complete.microseconds);
+            check('startup view matches the preference', onDesktop
+                ? !Main.overview.visible && global.workspace_manager.get_active_workspace_index() === 0
+                : Main.overview.visible);
+            check('Desktop fade is visible in the requested view', onDesktop ? !fade.overview : fade.overview);
+            check('cold startup leaves desktop surfaces fully visible', surfaces().every(window => window.get_compositor_private()?.opacity === 255));
+            check('cold startup keeps every monitor surface on workspace 1', surfaces().every(window => window.get_workspace()?.index() === 0));
+            const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj;
+            check('cold startup retains authenticated Files grouping', extension.data.currentProcess.query_window_belongs_to(desktop()) &&
+                Shell.WindowTracker.get_default().get_window_app(desktop())?.get_id() === 'org.gnome.Nautilus.desktop');
+            check('startup completion listener is released', !extension.data.startupPreparedId);
+            return;
+        }
         const startingExtension = await waitFor(() => {
             const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com')?.stateObj;
             return extension?.data.dbusConnectionGroupId ? extension : null;

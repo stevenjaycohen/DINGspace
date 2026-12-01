@@ -163,6 +163,12 @@ export class WorkspaceBehaviors {
     }
 
     enable() {
+        if (Main.layoutManager._startingUp) {
+            Main.layoutManager.connectObject('startup-complete', () => {
+                Main.layoutManager.disconnectObject(this);
+                this._sync();
+            }, this);
+        }
         for (const {key} of this._components)
             this._settingsIds.push(this._settings.connect(`changed::${key}`, () => this._sync()));
 
@@ -179,7 +185,9 @@ export class WorkspaceBehaviors {
             const standaloneActive = standalone &&
                 [ExtensionState.ACTIVE, ExtensionState.ACTIVATING].includes(standalone.state);
             const enabled = component.enabled ? component.enabled() : this._settings.get_boolean(component.key);
-            const shouldRun = enabled && !standaloneActive;
+            // Prepare the fade early; workspace policies still start when Shell is ready.
+            const ready = !Main.layoutManager._startingUp || component.key === 'desktop-fade-duration';
+            const shouldRun = enabled && !standaloneActive && ready;
             if (shouldRun === component.running)
                 continue;
 
@@ -193,6 +201,7 @@ export class WorkspaceBehaviors {
     }
 
     disable() {
+        Main.layoutManager.disconnectObject(this);
         for (const id of this._settingsIds)
             this._settings.disconnect(id);
         this._settingsIds = [];

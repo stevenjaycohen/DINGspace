@@ -109,13 +109,20 @@ export default class Deskspace extends Extension {
             this.DesktopIconsUsableArea = new VisibleArea.VisibleArea();
             this.data.visibleArea = this.DesktopIconsUsableArea;
         }
-        // If the desktop is still starting up, we wait until it is ready
+        this.data.startupPreparedId = null;
         if (Main.layoutManager._startingUp) {
-            this.data.startupPreparedId = Main.layoutManager.connect('startup-complete', () => this.innerEnable());
-        } else {
-            this.data.startupPreparedId = null;
-            this.innerEnable();
+            this.data.startupPreparedId = Main.layoutManager.connect('startup-complete', () => {
+                Main.layoutManager.disconnect(this.data.startupPreparedId);
+                this.data.startupPreparedId = null;
+                this.updateDesktopGeometry();
+                const actor = global.get_window_actors().find(candidate =>
+                    candidate.meta_window?.customJS_ding?._desktopConfigured &&
+                    candidate.meta_window.get_title() === 'Deskspace');
+                this._applyStartupView(actor?.meta_window);
+            });
         }
+        // Start GTK while Shell animates startup; choose the user's view afterward.
+        this.innerEnable();
     }
 
     disable() {
@@ -187,15 +194,10 @@ export default class Deskspace extends Extension {
     }
 
     /**
-     * Start once Shell's layout is ready. Export the control actions before
-     * launching GTK so it can discover geometry and workspace state on startup.
+     * Export control actions before launching GTK so it can discover geometry
+     * and workspace state while Shell is still starting up.
      */
     innerEnable() {
-        if (this.data.startupPreparedId !== null) {
-            Main.layoutManager.disconnect(this.data.startupPreparedId);
-            this.data.startupPreparedId = null;
-        }
-
         this.data.x11Manager.enable();
         this.data.settings = this.getSettings();
         this.data.startupViewPending = true;
@@ -298,7 +300,7 @@ export default class Deskspace extends Extension {
     }
 
     _applyStartupView(window) {
-        if (!this.data.startupViewPending || !window?.customJS_ding?._desktopConfigured ||
+        if (Main.layoutManager._startingUp || !this.data.startupViewPending || !window?.customJS_ding?._desktopConfigured ||
             window.get_title() !== 'Deskspace')
             return;
         this.data.startupViewPending = false;
@@ -438,7 +440,7 @@ export default class Deskspace extends Extension {
         this.data.x11Manager.setWaylandClient(this.data.currentProcess);
         // A desktop on an inactive workspace may not receive a map event.
         // Select its workspace after a successful launch so startup can finish.
-        if (this.data.startupViewPending && this.data.settings.get_boolean('start-on-desktop'))
+        if (!Main.layoutManager._startingUp && this.data.startupViewPending && this.data.settings.get_boolean('start-on-desktop'))
             global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());
     }
 }

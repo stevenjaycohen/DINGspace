@@ -1,5 +1,45 @@
 # Packaging and integration validation — 2026-12-01
 
+## GTK startup overlap experiment
+
+GTK discovery, registration, and launch now begin during Shell startup. Workspace
+policies retain their previous startup-complete boundary. A desktop that maps early
+stays transparent until Shell is ready, then fades in after Overview hides when
+Start on Deskspace is enabled. Starting in Overview still fades the desktop there.
+Startup completion refreshes monitor geometry and applies the requested view even
+if Desktop already mapped. Disable removes the completion listeners and pending fades.
+
+The new cold-start probe instruments only the disposable extension copy, recording
+GTK launch, Shell startup completion, and actual fade calls. The original ZIP failed
+the launch-overlap assertion while passing the existing fade/view checks. Normal-login
+probes preload the descriptor, matching an installation that has already registered
+Deskspace. A fresh installation can still wait for Shell's application cache; that
+registration safeguard is unchanged and remains covered by the full regression case.
+
+Final results:
+
+- 130/130 JavaScript regressions and 17/17 Python packaging tests passed.
+- Syntax checks passed for 44 tracked JavaScript and six Python files.
+- Both two-monitor cold-start probes passed 8/8 assertions: Start on Deskspace,
+  and Start in Overview. GTK launched approximately 943 ms and 940 ms before Shell
+  startup completion, respectively. Fades began after completion in the requested
+  view, and every monitor surface reached full opacity on workspace 1.
+- Both existing two-monitor GNOME 51 configurations passed 49/49 assertions,
+  including fresh registration, cancellation, rapid cycles, restart, Files grouping,
+  workspace navigation, fade, monitor geometry, and preferences. All four final
+  Shell logs had no JavaScript errors.
+- The ZIP was rebuilt; archive/source parity and `git diff --check` passed.
+
+Reports are `/tmp/deskspace-early-start-final-desktop.json`,
+`/tmp/deskspace-early-start-final-overview.json`,
+`/tmp/deskspace-early-start-final-primary.json`, and
+`/tmp/deskspace-early-start-final-all.json`.
+These are isolated-session timings, not measurements of an interactive login on the
+user's desktop. The tested version was installed locally on 2026-12-01 without
+disabling Deskspace. Enabled/ACTIVE state was verified before and after, and the
+installed startup modules match the tested source. A logout/login is needed to
+load the updated Shell code and visually check startup smoothness and fade timing.
+
 ## Files/Desktop grouping prototype
 
 Desktop surfaces now set their Wayland application ID to `org.gnome.Nautilus`

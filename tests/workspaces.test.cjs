@@ -73,7 +73,7 @@ async function fixture(activeIndex = 1, logConsole = console) {
     const Main = {
         overview, extensionManager,
         activateWindow(window) { manager.active = window.get_workspace(); display.focus_window = window; },
-        layoutManager: {primaryIndex: 0},
+        layoutManager: Object.assign(new Signals(), {primaryIndex: 0}),
         wm: {keepWorkspaceAlive: (workspace, duration) => held.push({workspace, duration})},
     };
     const context = vm.createContext({
@@ -475,7 +475,7 @@ test('D-Bus initial state and transitions reach the GTK grids without replacing 
     assert.equal(manager._desktops[0], grid);
 });
 
-test('extension enable reaches startup handling without the removed Meta global API', async () => {
+test('extension initializes during Shell startup and releases its completion listener', async () => {
     const f = await fixture();
     const layoutManager = new Signals();
     layoutManager._startingUp = true;
@@ -483,8 +483,8 @@ test('extension enable reaches startup handling without the removed Meta global 
         'gi://Gio': {default: {Cancellable}},
         'resource:///org/gnome/shell/extensions/extension.js': {Extension: class {}},
         'resource:///org/gnome/shell/ui/main.js': {layoutManager},
-        './emulateX11WindowType.js': {EmulateX11WindowType: class {}},
-        './visibleArea.js': {VisibleArea: class {}},
+        './emulateX11WindowType.js': {EmulateX11WindowType: class {disable() {} setWaylandClient() {}}},
+        './visibleArea.js': {VisibleArea: class {disable() {}}},
         './workspaceBehaviors.js': {WorkspaceBehaviors: class {}, FilesWorkspaceBehavior: class {}},
         './overviewStyle.js': {OverviewStyle: class {}},
         './desktopDock.js': {DesktopDock: class {}},
@@ -493,10 +493,23 @@ test('extension enable reaches startup handling without the removed Meta global 
     let starts = 0;
     extension.innerEnable = () => starts++;
     extension.enable();
-    assert.equal(starts, 0);
+    assert.equal(starts, 1, 'GTK setup must not wait for Shell startup completion');
     assert.equal(layoutManager.signals.size, 1);
+    layoutManager._startingUp = false;
     layoutManager.emit('startup-complete');
     assert.equal(starts, 1);
+    assert.equal(layoutManager.signals.size, 0);
+    extension.disable();
+    layoutManager._startingUp = true;
+    extension.enable();
+    const token = extension.data.launchCancellable;
+    assert.equal(starts, 2);
+    extension.disable();
+    assert.equal(token.is_cancelled(), true);
+    assert.equal(layoutManager.signals.size, 0);
+    layoutManager._startingUp = false;
+    layoutManager.emit('startup-complete');
+    assert.equal(starts, 2, 'a disabled cycle must not run after Shell startup');
 });
 
 async function behaviorsFixture(activeIndex = 0, primaryOnly = true) {
@@ -697,6 +710,27 @@ test('Files grouping leaves the dock alone while fade remains configurable', asy
     controller.disable();
     assert.ok(controller._components.every(component => !component.running));
     assert.equal(f.settings.signals.size, 0);
+});
+
+test('only fade preparation starts early; workspace policies wait for Shell readiness', async () => {
+    const f = await behaviorsFixture();
+    f.Main.layoutManager._startingUp = true;
+    f.settings.set_double('desktop-fade-duration', 2.5);
+    const controller = new f.WorkspaceBehaviors(f.settings);
+    controller.enable();
+    assert.deepEqual(Array.from(controller._components.filter(component => component.running), component => component.key), ['desktop-fade-duration']);
+    f.Main.layoutManager._startingUp = false;
+    f.Main.layoutManager.emit('startup-complete');
+    assert.equal(controller._components.find(component => component.key === 'maximize-windows-to-workspace').running, true);
+    assert.equal(f.Main.layoutManager.signals.size, 0);
+    controller.disable();
+    f.Main.layoutManager._startingUp = true;
+    controller.enable();
+    controller.disable();
+    f.Main.layoutManager._startingUp = false;
+    f.Main.layoutManager.emit('startup-complete');
+    assert.ok(controller._components.every(component => !component.running));
+    assert.equal(f.Main.layoutManager.signals.size, 0);
 });
 
 test('workspace behavior preferences toggle independently and clean up on disable/re-enable', async () => {
@@ -1384,6 +1418,23 @@ test('Start on Deskspace off opens Overview without moving applications or works
     assert.equal(f.extension.data.startupViewPending, false);
 });
 
+test('mapping Desktop during Shell startup defers the startup view choice', async () => {
+    for (const startOnDesktop of [true, false]) {
+        const f = await startupFixture(startOnDesktop);
+        const desktop = f.add(new f.Window());
+        f.Main.layoutManager._startingUp = true;
+        f.extension._applyStartupView(desktop);
+        assert.equal(f.extension.data.startupViewPending, true);
+        assert.equal(f.activations(), 0);
+        assert.equal(f.Main.overview.visible, false);
+        f.Main.layoutManager._startingUp = false;
+        f.extension._applyStartupView(desktop);
+        assert.equal(f.extension.data.startupViewPending, false);
+        assert.equal(f.activations(), startOnDesktop ? 1 : 0);
+        assert.equal(f.Main.overview.visible, !startOnDesktop);
+    }
+});
+
 async function fadeFixture(waitForOverview = () => false) {
     const f = await fixture();
     const skipped = [];
@@ -1448,6 +1499,59 @@ test('login fade starts after Overview closes, including secondary desktop surfa
     f.fade.disable();
     assert.equal(primary.opacity, 255);
     assert.equal(secondary.opacity, 255);
+});
+
+test('an early desktop stays transparent until startup and Overview hiding finish', async () => {
+    let pending = true;
+    const f = await fadeFixture(() => pending);
+    f.Main.layoutManager._startingUp = true;
+    f.fade.enable();
+    const actor = f.actor();
+    f.windowManager.emit('map', actor);
+    f.Main.overview.emit('hidden');
+    assert.equal(actor.opacity, 0);
+    assert.equal(actor.animation, undefined);
+    pending = false;
+    f.Main.overview.visible = true;
+    f.Main.layoutManager._startingUp = false;
+    f.Main.layoutManager.emit('startup-complete');
+    assert.equal(actor.animation, undefined, 'wait through the Overview exit animation');
+    f.Main.overview.visible = false;
+    f.Main.overview.emit('hidden');
+    assert.equal(actor.animation.opacity, 255);
+    f.fade.disable();
+    assert.equal(f.Main.layoutManager.signals.size, 0);
+});
+
+test('an early fade starts at Shell readiness when Overview is already hidden or requested', async () => {
+    for (const startOnDesktop of [true, false]) {
+        const f = await fadeFixture(() => startOnDesktop);
+        f.Main.layoutManager._startingUp = true;
+        f.fade.enable();
+        const actor = f.actor();
+        f.windowManager.emit('map', actor);
+        assert.equal(actor.animation, undefined);
+        f.Main.layoutManager._startingUp = false;
+        f.Main.overview.visible = !startOnDesktop;
+        f.Main.layoutManager.emit('startup-complete');
+        assert.equal(actor.animation.opacity, 255);
+        f.fade.disable();
+    }
+});
+
+test('disable cancels a cold-start fade before Shell completes startup', async () => {
+    const f = await fadeFixture(() => true);
+    f.Main.layoutManager._startingUp = true;
+    f.fade.enable();
+    const actor = f.actor();
+    f.windowManager.emit('map', actor);
+    f.fade.disable();
+    f.Main.layoutManager._startingUp = false;
+    f.Main.layoutManager.emit('startup-complete');
+    f.Main.overview.emit('hidden');
+    assert.equal(actor.animation, undefined);
+    assert.equal(actor.opacity, 255);
+    assert.equal(f.Main.layoutManager.signals.size, 0);
 });
 
 test('starting in Overview does not leave Desktop waiting invisibly for Overview to close', async () => {
