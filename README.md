@@ -4,7 +4,7 @@
 
 Your desktop is a place to work, not just a background behind your windows. Deskspace gives it **workspace 1**, with your files, folders, and icons arranged where you want them. Switch to other workspaces for your applications, then return to your desktop whenever you like.
 
-Deskspace also takes inspiration from the Workspace Manager in NeXTSTEP and OPENSTEP: treating the desktop, file browsing, and application navigation as a connected experience. It brings that idea to GNOME by grouping Desktop and Nautilus browser windows under **Files**, while GNOME Shell provides workspace navigation.
+Deskspace takes a cue from the Workspace Manager in NeXTSTEP and OPENSTEP: the desktop and file browser should feel like parts of the same place to work. In GNOME, Deskspace brings Desktop and Files together while keeping the workspace navigation you already know.
 
 ## What Deskspace does
 
@@ -19,13 +19,24 @@ You can also open ordinary application windows on workspace 1. They appear in fr
 
 ## Install Deskspace
 
-1. Turn off any other GNOME extension that draws desktop icons. It can remain installed; just don't run both at once.
-2. Follow the [source installation instructions](CONTRIBUTING.md#install-from-source).
-3. Enable Deskspace in GNOME Extensions.
+Deskspace isn't listed on GNOME Extensions yet, but you can install the ready-made ZIP. **You don't need to build anything from source.**
 
-The desktop application is included with the extension. You don't need a second application package. Direct installation from GNOME Extensions will be available once Deskspace has a published listing.
+1. **[Download Deskspace](https://raw.githubusercontent.com/stevenjaycohen/deskspace/master/deskspace%40stevenjaycohen.com.zip)** and save the ZIP to your **Downloads** folder.
+2. Open a terminal and run:
 
-After an update, **log out and back in** to load the new code. Deskspace can remain enabled while the update installs. A fresh installation may also require logging out and back in before GNOME recognizes the extension.
+   ```bash
+   gnome-extensions install --force "$HOME/Downloads/deskspace@stevenjaycohen.com.zip"
+   ```
+
+3. **Log out and back in.** Open the **Extensions** app, turn off any other extension that draws desktop icons, and enable **Deskspace**.
+
+That's the complete installation. The ZIP includes the desktop application; there's no second package or installer. You can leave your previous desktop-icons extension installed, as long as it isn't enabled at the same time.
+
+**Updating:** Download the latest ZIP and run the same command. The `--force` option replaces the previous installation. Log out and back in to load the new code; you don't need to disable Deskspace before installing an update.
+
+Once Deskspace has a published GNOME Extensions listing, you'll also be able to install it directly from there.
+
+Building from source? See [CONTRIBUTING.md](CONTRIBUTING.md#install-from-source).
 
 ## Using your desktop
 
@@ -48,6 +59,16 @@ Once you've closed every Files window, the next one you open starts on Deskspace
 With the workspace option enabled, maximizing or fullscreening an application can place it on a separate workspace. Restore its window to bring it back alongside your other work.
 
 When you close an application, Deskspace prefers another open application on an occupied workspace rather than taking you to an empty desktop. Closing the final application returns you to Deskspace automatically.
+
+## The NeXTSTEP and OPENSTEP idea
+
+In NeXTSTEP and OPENSTEP, the **Workspace Manager** brought together the desktop, file management, and application navigation. Its **File Viewer** let you browse folders and open documents, while the **Dock** kept Workspace Manager within easy reach. You didn't have to think of your desktop and file browser as unrelated applications; they belonged to the same working environment.
+
+Deskspace draws on that idea without trying to reproduce NeXT's appearance or replace GNOME. Your desktop is a real, accessible GNOME workspace. Its window joins Nautilus browser windows under **Files** in Alt-Tab, and the Files icon remains in the dock even when you've closed the last browser window. Choose Files to return to the desktop; use **New Window** when you want to browse folders. Open Files when no browser is running, and its first window starts on your desktop workspace (unless you've turned that option off).
+
+GNOME still controls workspaces and Activities Overview, and Nautilus remains your file browser. Deskspace simply makes the desktop feel like somewhere you can leave, return to, and work from—not a backdrop you have to uncover.
+
+For a look at the original interface, see the [NeXTSTEP Quick Start guide (1994)](https://bitsavers.trailing-edge.com/pdf/next/NeXTSTEP_Quick_Start_1994.pdf).
 
 ## Make Deskspace your own
 
