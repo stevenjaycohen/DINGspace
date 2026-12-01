@@ -15,9 +15,9 @@ const delay = milliseconds => new Promise(resolve => GLib.timeout_add(GLib.PRIOR
     return GLib.SOURCE_REMOVE;
 }));
 const windows = () => global.get_window_actors().map(actor => actor.meta_window);
-const desktop = () => windows().find(window => window.get_gtk_application_id() === 'com.stevenjaycohen.deskspace' &&
+const desktop = () => windows().find(window => window.customJS_ding?._desktopConfigured &&
     window.get_title() === 'Deskspace');
-const surfaces = () => windows().filter(window => window.get_gtk_application_id() === 'com.stevenjaycohen.deskspace' &&
+const surfaces = () => windows().filter(window => window.customJS_ding?._desktopConfigured &&
     (window.get_title() === 'Deskspace' || window.get_title()?.startsWith('Deskspace Monitor ')));
 
 async function command(argv) {
@@ -86,9 +86,77 @@ export async function run() {
             !startingExtension.data.launchDesktopId && surfaces().length === 0);
         await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
         await waitFor(desktop);
-        check('first desktop surface already has its registered application identity',
+        if (GLib.getenv('DESKSPACE_TEST_CASE') === 'files-identity') {
+            await delay(800);
+            const window = desktop();
+            const app = Shell.WindowTracker.get_default().get_window_app(window);
+            events.push({event: 'desktop identity', gtkAppId: window.get_gtk_application_id(),
+                wmClass: window.get_wm_class(), shellAppId: app?.get_id()});
+            check('desktop joins the native Files application', app?.get_id() === 'org.gnome.Nautilus.desktop');
+            const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj;
+            const process = extension.data.currentProcess;
+            check('desktop retains authenticated ownership',
+                process.query_window_belongs_to(window));
+            check('GTK application ID remains Deskspace, not Nautilus',
+                window.get_gtk_application_id() === 'com.stevenjaycohen.deskspace');
+            Main.overview.hide();
+            await delay(500);
+            const first = global.workspace_manager.get_workspace_by_index(0);
+            Main.wm.actionMoveWorkspace(global.workspace_manager.get_workspace_by_index(1));
+            await delay(600);
+            app.open_new_window(-1);
+            const browser = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+            await delay(600);
+            check('Files New Window launches a real Nautilus browser', browser.get_pid() !== window.get_pid());
+            check('first browser still opens on Desktop with Desktop already in the Files group', browser.get_workspace() === first);
+            check('desktop and browser share one native application group',
+                Shell.WindowTracker.get_default().get_window_app(browser) === app && app.get_windows().includes(window));
+            check('launching Files does not replace the desktop process', extension.data.currentProcess === process);
+            browser.maximize();
+            await delay(500);
+            check('Files maximize keeps the browser on Desktop', browser.get_workspace() === first);
+            browser.unmaximize();
+            await delay(500);
+            Main.overview.show();
+            await delay(500);
+            const dockItems = Main.overview.dash._box.get_children().filter(item =>
+                item.child?._delegate?.app?.get_id() === 'org.gnome.Nautilus.desktop');
+            check('Files stays visible in the dock with a browser', dockItems.some(item => item.visible));
+            Main.overview.hide();
+            browser.delete(global.get_current_time());
+            await delay(700);
+            check('closing the last browser leaves Desktop under Files',
+                desktop() === window && app.get_windows().includes(window));
+            Main.overview.show();
+            await delay(500);
+            check('Files stays visible in the dock with Desktop alone', Main.overview.dash._box.get_children().some(item =>
+                item.visible && item.child?._delegate?.app?.get_id() === 'org.gnome.Nautilus.desktop'));
+            Main.overview.hide();
+            app.activate();
+            await delay(500);
+            events.push({event: 'Files activation with Desktop alone', focusTitle: global.display.focus_window?.get_title(),
+                browserWindows: windows().filter(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus').length});
+            check('native Files activation selects Desktop when no browser is open',
+                global.display.focus_window === window && !windows().some(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+            app.open_new_window(-1);
+            let reopened = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+            check('Files New Window still works after closing the last browser', reopened.get_workspace() === first);
+            app.request_quit();
+            await delay(700);
+            check('quitting Files closes browsers without terminating Desktop',
+                !windows().some(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus') &&
+                desktop() === window && extension.data.currentProcess === process);
+            app.open_new_window(-1);
+            reopened = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+            await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+            await waitFor(() => surfaces().length === 0);
+            check('disabling Desktop leaves Nautilus running under Files',
+                windows().includes(reopened) && Shell.WindowTracker.get_default().get_window_app(reopened) === app);
+            return;
+        }
+        check('desktop surface uses the native Files application identity',
             Shell.WindowTracker.get_default().get_window_app(desktop())?.get_id() ===
-                'com.stevenjaycohen.deskspace.desktop');
+                'org.gnome.Nautilus.desktop');
         await delay(800);
         if (Main.overview.visible) {
             Main.overview.hide();
@@ -112,8 +180,8 @@ export async function run() {
             global.workspace_manager.get_active_workspace() === empty &&
             Math.abs(state('selection').overviewWorkspace - empty.index()) < 0.01);
         const dockItems = Main.overview.dash._box.get_children().filter(item =>
-            item.child?._delegate?.app?.get_id() === 'com.stevenjaycohen.deskspace.desktop');
-        check('Deskspace is hidden from the native dash', dockItems.every(item => !item.visible));
+            item.child?._delegate?.app?.get_id() === 'org.gnome.Nautilus.desktop');
+        check('Files remains visible in the native dash', dockItems.some(item => item.visible));
         if (GLib.getenv('DESKSPACE_TEST_CASE') === 'reproduce')
             return;
         // Regression: dismissing Overview must not immediately reopen it.
@@ -143,9 +211,9 @@ export async function run() {
         await delay(600);
         check('native Desktop activation returns to workspace 1', global.workspace_manager.get_active_workspace() === first);
         check('Desktop remains in native Alt-Tab', global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).includes(desktop()));
-        check('bundled install retains the registered application ID',
+        check('bundled desktop is grouped under Files',
             Shell.WindowTracker.get_default().get_window_app(desktop())?.get_id() ===
-                'com.stevenjaycohen.deskspace.desktop');
+                'org.gnome.Nautilus.desktop');
         check('desktop fade completes', desktop().get_compositor_private()?.opacity === 255);
         await command(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')]);
         const files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));

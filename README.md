@@ -4,10 +4,12 @@
 
 Your desktop is a place to work, not just a background behind your windows. Deskspace gives it **workspace 1**, with your files, folders, and icons arranged where you want them. Switch to other workspaces for your applications, then return to your desktop whenever you like.
 
+Deskspace also takes inspiration from the Workspace Manager in NeXTSTEP and OPENSTEP: treating the desktop, file browsing, and application navigation as a connected experience. It brings that idea to GNOME by grouping Desktop and Nautilus browser windows under **Files**, while GNOME Shell provides workspace navigation.
+
 ## What Deskspace does
 
 - **Gives your desktop its own workspace.** Your icons stay on workspace 1 instead of appearing behind every workspace.
-- **Makes the desktop easy to return to.** Select **Deskspace** in Alt-Tab or Activities Overview, or use your normal workspace shortcuts.
+- **Makes the desktop easy to return to.** Find **Deskspace** under **Files** in Alt-Tab, select its preview in Activities Overview, or use your normal workspace shortcuts.
 - **Keeps Files close by.** Your first GNOME Files window opens on the desktop workspace. You can maximize it without being moved away.
 - **Makes room for other applications.** When you maximize or fullscreen an app, Deskspace can give it a workspace of its own. Restoring the window brings it back together with your other work.
 - **Keeps familiar desktop features.** Arrange icons, drag and drop files, use context menus and thumbnails, and select multiple files. You can show Home, Trash, external drives, and network locations.
@@ -29,9 +31,9 @@ After an update, **log out and back in** to load the new code. Deskspace can rem
 
 ### Switch back whenever you need it
 
-Deskspace appears in Activities Overview like a normal window, showing your desktop and icons together. It is also available in Alt-Tab, though GNOME's **current workspace only** Alt-Tab setting can hide windows on other workspaces. Your workspace shortcuts and Overview will still work.
+Deskspace appears in Activities Overview like a normal window, showing your desktop and icons together. In Alt-Tab, it shares the **Files** application group with Nautilus browser windows. GNOME's **current workspace only** Alt-Tab setting can hide windows on other workspaces. Your workspace shortcuts and Overview will still work.
 
-By default, Deskspace keeps its icon out of the dock, so it doesn't take up a spot alongside your applications. You can change that in Settings.
+Files stays in the dock even when Desktop is its only window. Selecting Files then returns you to Desktop; use Files' **New Window** action to open a browser. Closing the last browser leaves Desktop available under Files.
 
 ### Keep Files on your desktop workspace
 
@@ -57,14 +59,13 @@ The left column controls workspace behavior; the right column contains desktop i
 | --- | --- |
 | **Start on Deskspace** | Begin on workspace 1, or start in Activities Overview instead. |
 | **Open Files on Deskspace** | Put your first Files window on workspace 1 when none are already open. |
-| **Hide Deskspace from the dock** | Keep Deskspace in Alt-Tab and Overview without adding a dock icon. |
 | **Deskspace fade (seconds)** | Set the desktop's appearance effect from 0 (off) to 5 seconds. The default is 2.5. |
 | **Keep Files on its current workspace** | Keep Files in place when you maximize, fullscreen, or restore its windows. |
 | **Show Overview on empty workspaces** | Open Activities Overview when you arrive at an empty workspace or its last window leaves. |
 | **Move maximized and fullscreen windows to workspaces** | Separate maximized applications into workspaces and regroup them when restored. |
 | **Use system bell for “Window is ready” alerts** | Sound the system bell instead of showing an attention popup. |
 
-All seven switches are on by default; the fade begins at 2.5 seconds. You can turn each one off independently.
+All six switches are on by default; the fade begins at 2.5 seconds. You can turn each one off independently.
 
 In the **desktop icons and Files** column, you can change icon size and arrangement, choose whether to show Home, Trash, and drives, and adjust options such as single- or double-click and hidden files. Some Files options are shared with GNOME Files.
 
@@ -100,7 +101,7 @@ Yes. Leave it installed but disabled while Deskspace is running. Desktop icon po
 
 **What if Alt-Tab doesn't show Deskspace?**
 
-Check whether GNOME is set to show windows only from the current workspace. Use Activities Overview or your workspace shortcuts to return to workspace 1.
+Look under the Files application group. Also check whether GNOME is set to show windows only from the current workspace. Use Activities Overview or your workspace shortcuts to return to workspace 1.
 
 **Will Deskspace take over all my workspaces?**
 

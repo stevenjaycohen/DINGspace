@@ -7,7 +7,6 @@ import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js
 
 import {MaximizeWorkspaceBehavior} from './maximizeWorkspace.js';
 import {WindowAttentionBell} from './windowAttentionBell.js';
-import {DesktopDock} from './desktopDock.js';
 import {DesktopFade} from './desktopFade.js';
 
 /**
@@ -22,6 +21,7 @@ export class FilesWorkspaceBehavior {
 
     _isBrowser(window) {
         return window.get_window_type() === Meta.WindowType.NORMAL &&
+            !window.customJS_ding?._desktopConfigured &&
             !window.skip_taskbar && !window.get_transient_for() &&
             (window.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
              window.get_wm_class?.() === 'org.gnome.Nautilus');
@@ -148,11 +148,6 @@ export class WorkspaceBehaviors {
             {
                 key: 'open-files-on-desktop',
                 behavior: new FilesWorkspaceBehavior(),
-                running: false,
-            },
-            {
-                key: 'hide-desktop-from-dock',
-                behavior: new DesktopDock(),
                 running: false,
             },
             {

@@ -21,6 +21,7 @@ import GObject from 'gi://GObject';
 import Gsk from 'gi://Gsk';
 import Gtk from 'gi://Gtk?version=4.0';
 import Gdk from 'gi://Gdk?version=4.0';
+import GdkWayland from 'gi://GdkWayland?version=4.0';
 import Gio from 'gi://Gio';
 import Graphene from 'gi://Graphene';
 
@@ -54,6 +55,14 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
         this._window.set_decorated(false);
         if (this._asDesktop) {
             this._window.set_deletable(false);
+            // Keep our GApplication/D-Bus identity; only the desktop surface
+            // advertises Files' Wayland application ID for Shell grouping.
+            // GTK sets its own ID during mapping, so override it afterward.
+            this.connectSignal(this._window, 'map', () => {
+                const surface = this._window.get_surface();
+                if (surface instanceof GdkWayland.WaylandToplevel)
+                    surface.set_application_id('org.gnome.Nautilus');
+            });
             // For Wayland Transparent background, but only if this instance is working as desktop
             this._window.add_css_class('desktopwindow');
         } else {

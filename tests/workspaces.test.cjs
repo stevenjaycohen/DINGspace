@@ -532,6 +532,26 @@ async function behaviorsFixture(activeIndex = 0, primaryOnly = true) {
     return {...f, ...behaviors, MaximizeWorkspaceBehavior, settings};
 }
 
+test('a Files-grouped desktop does not count as an existing browser', async () => {
+    const f = await behaviorsFixture(2);
+    const desktop = f.add(new f.Window());
+    desktop.get_gtk_application_id = () => 'com.stevenjaycohen.deskspace';
+    desktop.get_wm_class = () => 'org.gnome.Nautilus';
+    const behavior = new f.FilesWorkspaceBehavior();
+    behavior.enable();
+    f.manager.active = f.workspaces[2];
+    const files = new f.Window('Home', false, false);
+    files.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: files});
+    assert.equal(files.workspace, f.workspaces[0]);
+    assert.equal(behavior._windows.has(desktop), false);
+    const maximize = new f.MaximizeWorkspaceBehavior(f.settings);
+    assert.equal(maximize._isFilesWindow(desktop), false);
+    assert.equal(maximize._isFilesWindow(files), true);
+    behavior.disable();
+    f.emulator.disable();
+});
+
 test('first Files window opens on Desktop; remapping and additional windows stay put', async () => {
     const f = await behaviorsFixture(2);
     const behavior = new f.FilesWorkspaceBehavior();
@@ -660,17 +680,14 @@ test('Keep Files on its workspace toggles live without undoing existing placemen
     behavior.disable();
 });
 
-test('dock and fade preferences start and stop independently', async () => {
+test('Files grouping leaves the dock alone while fade remains configurable', async () => {
     const f = await behaviorsFixture();
     const controller = new f.WorkspaceBehaviors(f.settings);
     controller.enable();
     const running = key => controller._components.find(component => component.key === key).running;
-    f.settings.set_boolean('hide-desktop-from-dock', true);
-    assert.equal(running('hide-desktop-from-dock'), true);
+    assert.equal(controller._components.some(component => component.key === 'hide-desktop-from-dock'), false);
     assert.equal(running('desktop-fade-duration'), false);
     f.settings.set_double('desktop-fade-duration', 3);
-    f.settings.set_boolean('hide-desktop-from-dock', false);
-    assert.equal(running('hide-desktop-from-dock'), false);
     assert.equal(running('desktop-fade-duration'), true);
     f.settings.set_double('desktop-fade-duration', 0.1);
     assert.equal(running('desktop-fade-duration'), true);

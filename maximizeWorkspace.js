@@ -43,7 +43,8 @@ export class MaximizeWorkspaceBehavior {
     }
 
     _isFilesWindow(win) {
-        return (this._desktopSettings?.get_boolean('keep-files-on-workspace') ?? true) &&
+        return !win.customJS_ding?._desktopConfigured &&
+            (this._desktopSettings?.get_boolean('keep-files-on-workspace') ?? true) &&
             (win.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
              win.get_wm_class?.() === 'org.gnome.Nautilus');
     }

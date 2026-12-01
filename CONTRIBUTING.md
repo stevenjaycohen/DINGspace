@@ -124,9 +124,11 @@ error reporting and application output remain available. It doesn't create log f
 
 Before spawning the desktop, Deskspace registers the bundled
 `com.stevenjaycohen.deskspace.desktop` in the user's XDG applications directory using an
-exclusive copy. Existing descriptors are preserved byte for byte. This provides native
-Alt-Tab identity on a fresh ZIP installation without a system-wide installation or D-Bus
-activation. The launcher waits for Shell's application cache to notice the descriptor;
+exclusive copy. Existing descriptors are preserved byte for byte. The GTK process keeps
+this GApplication/D-Bus identity; mapped desktop surfaces use the Wayland application ID
+`org.gnome.Nautilus` to join Files' native Alt-Tab group. The Files dock entry stays visible,
+and its New Window action launches Nautilus. No Nautilus descriptor is modified.
+The launcher waits for Shell's application cache to notice Deskspace's descriptor;
 this wait is cancellable and bounded. The descriptor enables the extension; it never starts a detached desktop.
 Disabling stops the owned subprocess and leaves the descriptor for the next enable.
 Preferences do not register an application or launch a desktop process.

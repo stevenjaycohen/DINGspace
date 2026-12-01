@@ -1,4 +1,45 @@
-# Packaging and integration validation — 2026-11-30
+# Packaging and integration validation — 2026-12-01
+
+## Files/Desktop grouping prototype
+
+Desktop surfaces now set their Wayland application ID to `org.gnome.Nautilus`
+after GTK maps them. Setting it at realize time did not work: GTK subsequently
+restored Deskspace's ID. The mapping-time setter groups Desktop and real Nautilus
+windows in the same native Shell application without changing Deskspace's
+GApplication/D-Bus ID, extension UUID, schema, or authenticated Wayland ownership.
+
+Files stays visible in the dock, including when only Desktop is open. The separate
+desktop-dock controller is no longer enabled and its switch is removed from the
+settings UI. Native Files activation selects Desktop when no browser is open;
+New Window launches Nautilus. This is the chosen behavior for the prototype.
+Desktop surfaces are excluded from browser-placement and Files-restore logic even
+though their Wayland application ID matches Files.
+
+Verification:
+
+- 125/125 JavaScript regressions passed, including a Files-grouped desktop that
+  must not prevent the first real browser from opening on workspace 1.
+- 17/17 Python packaging tests passed; the ZIP was rebuilt with the updated
+  application, preferences, and documentation.
+- 44 tracked JavaScript and six Python files passed syntax checks.
+- The dedicated `--case files-identity --monitors 2` native probe passed 18/18
+  checks. It exercises shared Shell application identity, separate GTK IDs and
+  processes, authenticated ownership, real New Window launches, browser placement,
+  maximize, dock visibility, final-browser closure, native activation, Files Quit,
+  and disabling Desktop while leaving a Nautilus browser running.
+- Existing two-monitor GNOME 51 regression runs passed 49/49 checks each, both
+  primary-only and all-monitor workspaces. Both Shell logs had no JavaScript errors.
+
+Reports: `/tmp/deskspace-files-identity-final.json`,
+`/tmp/deskspace-files-regression-primary.json`, and
+`/tmp/deskspace-files-regression-all.json`. Automated tests ran in private sessions.
+The prototype was subsequently installed locally for daily use on 2026-12-01,
+without disabling Deskspace. Enabled/ACTIVE state was verified before and after;
+the installed modules match the tested source and local diagnostic logging remains
+enabled. Logout/login is needed to load the updated Shell code.
+A normal-session trial still needs
+physical Alt-Tab/window selection, dock clicks and New Window, browser Quit, and
+real monitor changes. The parent manual checklist below also applies.
 
 ## Installation without changing extension state
 

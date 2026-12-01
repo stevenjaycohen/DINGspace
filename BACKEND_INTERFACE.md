@@ -58,12 +58,18 @@ Disabling cancels discovery/registration and terminates the owned subprocess.
 
 ## Application identity
 
-The bundled `com.stevenjaycohen.deskspace.desktop` provides the existing GNOME application
-ID for native Alt-Tab. Before launching, the extension copies it exclusively into the
+The GTK application retains `com.stevenjaycohen.deskspace` as its GApplication/D-Bus
+identity. Each desktop surface advertises `org.gnome.Nautilus` through GTK's Wayland
+toplevel API after mapping, so Shell groups Desktop with Files without changing the
+process's bus identity. This presentation identity never establishes window ownership;
+the authenticated Wayland subprocess remains authoritative. Browser detection excludes
+owned desktop surfaces, and Files remains visible in the dock.
+
+The bundled `com.stevenjaycohen.deskspace.desktop` remains the backend's descriptor.
+Before launching, the extension copies it exclusively into the
 user's XDG applications directory. It never overwrites an existing descriptor, including
 a customized standalone descriptor, and never removes a prior backend. Registration
-waits for Shell's application cache before launching GTK, so its first windows have
-the registered identity. Disable cancels this wait; a ten-second timeout reports an
+waits for Shell's application cache before launching GTK. Disable cancels this wait; a ten-second timeout reports an
 error without launching or retrying. No root access, desktop-database
 command, background service, or independent application installation is required.
 
