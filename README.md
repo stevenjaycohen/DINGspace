@@ -18,14 +18,12 @@ You can also open ordinary application windows on workspace 1. They appear in fr
 ## Install Deskspace
 
 1. Turn off any other GNOME extension that draws desktop icons. It can remain installed; just don't run both at once.
-2. Install Deskspace from [GNOME Extensions](https://extensions.gnome.org/).
+2. Follow the [source installation instructions](CONTRIBUTING.md#install-from-source).
 3. Enable Deskspace in GNOME Extensions.
 
-**That's it.** The desktop application is included with the extension. You don't need a separate download or installer.
+The desktop application is included with the extension. You don't need a second application package. Direct installation from GNOME Extensions will be available once Deskspace has a published listing.
 
 After an update, **log out and back in** to load the new code. Deskspace can remain enabled while the update installs. A fresh installation may also require logging out and back in before GNOME recognizes the extension.
-
-Want to install from the source code instead? See the [source installation instructions](CONTRIBUTING.md#install-from-source).
 
 ## Using your desktop
 
@@ -47,7 +45,7 @@ Once you've closed every Files window, the next one you open starts on Deskspace
 
 With the workspace option enabled, maximizing or fullscreening an application can place it on a separate workspace. Restore its window to bring it back alongside your other work.
 
-When you close an application, Deskspace prefers another open application rather than taking you to an empty desktop. When no other application is open, you can return to Deskspace.
+When you close an application, Deskspace prefers another open application on an occupied workspace rather than taking you to an empty desktop. Closing the final application returns you to Deskspace automatically.
 
 ## Make Deskspace your own
 
