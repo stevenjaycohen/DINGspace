@@ -32,6 +32,13 @@ export class FilesWorkspaceBehavior {
         window.connectObject('unmanaged', () => {
             this._windows.delete(window);
             window.disconnectObject(this);
+        }, 'notify::skip-taskbar', () => {
+            // The metadata helper can map before its new D-Bus path is known.
+            // Once hidden, it must stop counting as an open browser window.
+            if (window.skip_taskbar) {
+                this._windows.delete(window);
+                window.disconnectObject(this);
+            }
         }, this);
     }
 
@@ -91,7 +98,7 @@ export class EmptyWorkspaceOverviewBehavior {
         this._pendingId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._pendingId = 0;
             const workspace = global.workspace_manager.get_active_workspace();
-            if (workspace && workspace.n_windows === 0 && !Main.overview.visible) {
+            if (workspace && workspace.list_windows().every(window => window._deskspaceMetadataHelper) && !Main.overview.visible) {
                 // A workspace animation owns a stage grab. Opening Overview before
                 // it finishes can let Overview's adjustment select the old workspace.
                 if (global.stage.is_grabbed) {

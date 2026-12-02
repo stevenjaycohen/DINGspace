@@ -558,9 +558,7 @@ export var DesktopManager = class {
                 if (dropInfo.filelist.length === 0)
                     return;
                 this.clearFileCoordinates(dropInfo.filelist, [xDestination, yDestination]);
-                const data = Gio.File.new_for_uri(dropInfo.filelist[0]).query_info('id::filesystem', Gio.FileQueryInfoFlags.NONE, null);
-                const idFS = data.get_attribute_string('id::filesystem');
-                if ((this.desktopFsId === idFS) || forceMove)
+                if (forceMove)
                     DBusUtils.RemoteFileOperations.MoveURIsRemote(dropInfo.filelist, DesktopIconsUtil.getDesktopDir().get_uri());
                 else
                     DBusUtils.RemoteFileOperations.CopyURIsRemote(dropInfo.filelist, DesktopIconsUtil.getDesktopDir().get_uri());

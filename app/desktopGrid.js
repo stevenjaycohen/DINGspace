@@ -247,16 +247,12 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
         dropTarget.set_actions(Gdk.DragAction.MOVE | Gdk.DragAction.COPY | Gdk.DragAction.ASK);
         dropTarget.set_formats(validFormats);
 
-        this.connectSignal(dropTarget, 'drag-enter', (widget, drop) => {
-            drop.status(Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
-                Gdk.DragAction.MOVE);
-            return Gdk.DragAction.MOVE;
-        });
+        const preferredAction = dndClipboardUtils.setDropActions(this, dropTarget, DesktopIconsUtil.getDesktopDir);
 
         this.connectSignal(dropTarget, 'drag-motion', (widget, drop, x, y) => {
             [x, y] = this.coordinatesLocalToGlobal(x, y);
             this._desktopManager.onDragMotion(x, y);
-            return Gdk.DragAction.MOVE;
+            return preferredAction();
         });
 
         this.connectSignal(dropTarget, 'drag-leave', (_widget, _drop) => {
@@ -269,7 +265,7 @@ export var DesktopGrid = class extends SignalManager.SignalManager {
             pendingDrops.add(cancellable);
             let dropInfo;
             try {
-                dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, cancellable);
+                dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, cancellable, preferredAction());
             } finally {
                 pendingDrops.delete(cancellable);
             }

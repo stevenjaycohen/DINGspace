@@ -16,6 +16,7 @@ extensions_dir = join_paths(datadir, 'gnome-shell', 'extensions', extension_uuid
 install_data([
     'emulateX11WindowType.js',
     'desktopApplication.js',
+    'filesMetadataWindow.js',
     'backendProtocol.js',
     'BACKEND_INTERFACE.md',
     'backend.json',

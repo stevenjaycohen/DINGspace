@@ -207,17 +207,74 @@ export function loadDragData({fileList, specialFilesSelected}) {
 }
 
 // manages the drop action over an icon (a folder, for example)
+/** Choose the same default as Files; the compositor still applies Ctrl/Shift. */
+export function setDropActions(owner, target, destination) {
+    let preferred = Gdk.DragAction.COPY;
+    let pending = null;
+    owner.connectSignal(target, 'drag-enter', (_target, drop) => {
+        const cancellable = new Gio.Cancellable();
+        pending?.cancel();
+        pending = cancellable;
+        owner._dropCancellables.add(cancellable);
+        preferred = Gdk.DragAction.COPY;
+        (async () => {
+            try {
+                const [stream, mimetype] = await drop.read_async_promise([
+                    Enums.DndTargetInfo.URI_LIST,
+                    Enums.DndTargetInfo.DING_ICON_LIST,
+                    Enums.DndTargetInfo.GNOME_ICON_LIST,
+                ], GLib.PRIORITY_DEFAULT, cancellable);
+                const data = await FileUtils.readAll(stream, cancellable);
+                const files = processFileList(mimetype, data).files;
+                const action = await defaultFileDropAction(files, destination(), cancellable);
+                if (!cancellable.is_cancelled()) {
+                    preferred = action;
+                    drop.status(Gdk.DragAction.COPY | Gdk.DragAction.MOVE, preferred);
+                }
+            } catch (_error) {
+                // Text drops and unavailable file metadata safely default to copy.
+                cancellable.cancel();
+            } finally {
+                owner._dropCancellables.delete(cancellable);
+            }
+        })();
+        return preferred;
+    });
+    owner.connectSignal(target, 'drag-leave', () => {
+        pending?.cancel();
+        pending = null;
+    });
+    return () => preferred;
+}
+
+/** A move is the default only when the source can be removed on the same filesystem. */
+export async function defaultFileDropAction(files, destination, cancellable) {
+    if (!files.length || !destination)
+        return Gdk.DragAction.COPY;
+    if (destination.get_uri().startsWith('trash:') || files[0].startsWith('trash:'))
+        return Gdk.DragAction.MOVE;
+    const [source, target] = await Promise.all([
+        Gio.File.new_for_uri(files[0]).query_info_async_promise('id::filesystem,access::can-delete',
+            Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable),
+        destination.query_info_async_promise('id::filesystem',
+            Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable),
+    ]);
+    const sourceFs = source.get_attribute_string('id::filesystem');
+    return sourceFs && sourceFs === target.get_attribute_string('id::filesystem') &&
+        source.get_attribute_boolean('access::can-delete') ? Gdk.DragAction.MOVE : Gdk.DragAction.COPY;
+}
+
 /**
  *
  * @param {FileItem} fileItem
  * @param {Gdk.Drop} drop
  */
-export async function manageIconDrop(fileItem, drop, cancellable = null) {
+export async function manageIconDrop(fileItem, drop, cancellable = null, preferred = Gdk.DragAction.COPY) {
     let gdkDropAction = drop.get_actions();
-    if (!Gdk.DragAction.is_unique(gdkDropAction)) {
-        if (((gdkDropAction & Gdk.DragAction.COPY) !== 0) && ((gdkDropAction & Gdk.DragAction.MOVE) !== 0))
-            gdkDropAction = Gdk.DragAction.ASK;
-    }
+    if (!Gdk.DragAction.is_unique(gdkDropAction) || gdkDropAction === Gdk.DragAction.ASK)
+        gdkDropAction = preferred;
+    // Nautilus performs the whole operation through D-Bus. Don't ask the drag
+    // source to delete files before that asynchronous operation has finished.
     const gdkReturnAction = Gdk.DragAction.COPY;
 
     try {

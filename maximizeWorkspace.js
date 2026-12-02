@@ -61,7 +61,7 @@ export class MaximizeWorkspaceBehavior {
     getFirstFreeMonitor(manager, mMonitor) {
         const n = manager.get_n_workspaces();
         for (let i = 0; i < n; i++) {
-            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
+            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
             if (winCount < 1)
                 return i;
         }
@@ -71,13 +71,13 @@ export class MaximizeWorkspaceBehavior {
     // last occupied workspace on the specified monitor
     getLastOcupiedMonitor(manager, nCurrent, mMonitor) {
         for (let i = nCurrent - 1; i >= 0; i--) {
-            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
+            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
             if (winCount > 0)
                 return i;
         }
         const n = manager.get_n_workspaces();
         for (let i = nCurrent + 1; i < n; i++) {
-            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
+            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
             if (winCount > 0)
                 return i;
         }
@@ -103,7 +103,7 @@ export class MaximizeWorkspaceBehavior {
         // Reorder the workspaces and move all other window
 
         const mMonitor = win.get_monitor();
-        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
+        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
         if (wList.length >= 1) {
             const manager = win.get_display().get_workspace_manager();
             const current = manager.get_active_workspace_index();
@@ -160,8 +160,8 @@ export class MaximizeWorkspaceBehavior {
                 if (firstfree === -1)
                     return;
                 // show the window on the workspace with the empty monitor
-                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
-                const wListfirstfree = manager.get_workspace_by_index(firstfree).list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
+                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
+                const wListfirstfree = manager.get_workspace_by_index(firstfree).list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
                 if ([...wListcurrent, ...wListfirstfree].some(w => this._isFilesWindow(w))) {
                     this._moveWindow(win, firstfree);
                     this._windowidsMaximized[win.get_id()] = 'move';
@@ -221,7 +221,7 @@ export class MaximizeWorkspaceBehavior {
 
 
         const mMonitor = win.get_monitor();
-        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
+        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
         if (wList.length === 0) {
             const manager = win.get_display().get_workspace_manager();
             const current = manager.get_active_workspace_index();
@@ -234,7 +234,7 @@ export class MaximizeWorkspaceBehavior {
                 // No occupied monitor: do nothing
                 if (lastocupied === -1)
                     return;
-                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
+                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
                 if (placement === 'move' || wListlastoccupied.some(w => this._isFilesWindow(w))) {
                     if (!destroyed)
                         this._moveWindow(win, lastocupied);
@@ -250,10 +250,10 @@ export class MaximizeWorkspaceBehavior {
                 // No occupied monitor: do nothing
                 if (lastocupied === -1)
                     return;
-                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
+                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
                 if (wListcurrent.length > 0)
                     return;
-                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
+                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
                 if (placement === 'move' || wListlastoccupied.some(w => this._isFilesWindow(w))) {
                     if (!destroyed)
                         this._moveWindow(win, lastocupied);

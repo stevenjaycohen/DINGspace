@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Run a bounded headless GNOME probe using private settings, D-Bus and Desktop."""
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import resource
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,6 +17,25 @@ import zipfile
 
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parent.parent
+
+
+@contextmanager
+def private_runtime():
+    runtime = Path(tempfile.mkdtemp(prefix='.dsr-', dir=REPO))
+    try:
+        yield runtime
+    finally:
+        # A document-portal FUSE mount can outlive its disposable D-Bus session.
+        # Inspect mount metadata; never recurse into that mount during cleanup.
+        try:
+            mounted = any(line.split()[4].startswith(f'{runtime}/')
+                          for line in Path('/proc/self/mountinfo').read_text().splitlines())
+        except OSError:
+            mounted = True
+        if mounted:
+            print(f'WARNING: preserved mounted test runtime: {runtime}', file=sys.stderr)
+        else:
+            shutil.rmtree(runtime)
 
 
 def child(workspace):
@@ -53,7 +74,7 @@ def child(workspace):
 def run(case, monitors, report, all_monitor_workspaces):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     with tempfile.TemporaryDirectory(prefix='.deskspace-test-', dir=REPO) as directory, \
-            tempfile.TemporaryDirectory(prefix='.dsr-', dir=REPO) as runtime:
+            private_runtime() as runtime:
         workspace = Path(directory)
         # Exercise the actual upload ZIP with no source-install descriptor or app.
         prefix = workspace / 'stage/deskspace'
@@ -85,6 +106,21 @@ def run(case, monitors, report, all_monitor_workspaces):
         (config / 'user-dirs.dirs').write_text(''.join(
             f'XDG_{key}_DIR="{workspace / name}"\n' for key, name in zip(names, directories)))
         (workspace / 'Desktop/test-file.txt').write_text('Disposable Deskspace integration test.\n')
+        if case == 'file-drag':
+            (workspace / 'Documents/drag-in.txt').write_text('Incoming document drag test.\n')
+            app_entry = extension / 'app/deskspace.js'
+            instrumentation = """
+const dragState = Gio.SimpleAction.new_stateful('integrationDragState', null, new GLib.Variant('s', '[]'));
+globalThis.integrationDragEvents = [];
+dragState.connect('activate', () => dragState.set_state(new GLib.Variant('s', JSON.stringify(
+    {items: desktopManager._fileList.map(item => ({uri: item.uri, coordinates: item.getCoordinates().slice(0, 4)})), events: globalThis.integrationDragEvents}))));
+dingApp.add_action(dragState);
+"""
+            app_entry.write_text(app_entry.read_text().replace('if (!errorFound)\n    dingApp.run(ARGV);', instrumentation + '\nif (!errorFound)\n    dingApp.run(ARGV);'))
+            source = extension / 'app/desktopIconItem.js'
+            source.write_text(source.read_text().replace('this._desktopManager.onDragBegin(this);',
+                "globalThis.integrationDragEvents.push({event: 'begin', uri: this.uri}); this._desktopManager.onDragBegin(this);").replace("this.connectSignal(dragController, 'drag-end', () => {",
+                "this.connectSignal(dragController, 'drag-end', (_source, drag, deleted) => { globalThis.integrationDragEvents.push({event: 'end', action: drag.get_selected_action(), deleted});"))
         test_script = workspace / 'window.js'
         test_script.write_text('''import Gtk from 'gi://Gtk?version=4.0';
 const app = new Gtk.Application({application_id: 'com.stevenjaycohen.deskspace.IntegrationTest'});
@@ -140,7 +176,7 @@ app.run([]);
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--child', type=Path)
-    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity', 'startup', 'startup-overview', 'desktop-shortcuts', 'fade-toggle'], default='regression')
+    parser.add_argument('--case', choices=['reproduce', 'regression', 'files-identity', 'startup', 'startup-overview', 'desktop-shortcuts', 'fade-toggle', 'file-drag'], default='regression')
     parser.add_argument('--monitors', type=int, choices=[1, 2], default=1)
     parser.add_argument('--report', type=Path)
     parser.add_argument('--all-monitor-workspaces', action='store_true')

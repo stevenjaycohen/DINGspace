@@ -32,6 +32,7 @@ import * as EmulateX11 from './emulateX11WindowType.js';
 import * as VisibleArea from './visibleArea.js';
 import {WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
+import {FilesMetadataWindow} from './filesMetadataWindow.js';
 import {findDesktopApplication, registerDesktopApplication} from './desktopApplication.js';
 import {BACKEND_APPLICATION_ID, BACKEND_INCOMPATIBLE_EXIT_STATUS} from './backendProtocol.js';
 
@@ -126,6 +127,8 @@ export default class Deskspace extends Extension {
     }
 
     disable() {
+        this.data.filesMetadataWindow?.disable();
+        this.data.filesMetadataWindow = null;
         if (this.data.overviewStyle) {
             this.data.overviewStyle.disable();
             this.data.overviewStyle = null;
@@ -395,6 +398,10 @@ export default class Deskspace extends Extension {
                 return;
             await registerDesktopApplication(this.path, cancellable);
             await waitForDesktopIdentity(Shell.AppSystem.get_default(), cancellable);
+            if (cancellable.is_cancelled())
+                return;
+            this.data.filesMetadataWindow ??= new FilesMetadataWindow();
+            await this.data.filesMetadataWindow.enable();
             if (!cancellable.is_cancelled())
                 this._launchDesktopProcess(application);
         }).catch(error => {

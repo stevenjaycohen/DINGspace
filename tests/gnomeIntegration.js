@@ -133,6 +133,169 @@ export async function run() {
             !startingExtension.data.launchDesktopId && surfaces().length === 0);
         await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
         await waitFor(desktop);
+        if (GLib.getenv('DESKSPACE_TEST_CASE') === 'file-drag') {
+            await delay(800);
+            const directory = GLib.path_get_dirname(GLib.getenv('DESKSPACE_TEST_DESKTOP'));
+            const documents = Gio.File.new_for_path(GLib.build_filenamev([directory, 'Documents']));
+            const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj;
+            const helperController = extension.data.filesMetadataWindow;
+            const helper = helperController?._window;
+            check('bundled extension owns a hidden Files metadata window', helper?.skip_taskbar && !helper.get_compositor_private().visible);
+            await command(['nautilus', '--new-window', documents.get_path()]);
+            const files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus' && !window.skip_taskbar && window.get_title() === 'Documents'));
+            files.unmaximize();
+            files.move_resize_frame(true, 450, 100, 950, 700);
+            await delay(800);
+            Main.overview.hide();
+            Main.activateWindow(desktop());
+            await delay(600);
+            const control = Gio.DBusActionGroup.get(Gio.DBus.session, desktop().get_gtk_unique_bus_name(), desktop().get_gtk_application_object_path());
+            await waitFor(() => control.has_action('integrationDragState'));
+            control.activate_action('integrationDragState', null);
+            const state = await waitFor(() => {
+                const data = JSON.parse(control.get_action_state('integrationDragState').get_string()[0]);
+                const items = data.items;
+                return items?.length ? items : null;
+            });
+            const [x1, y1, x2] = state[0].coordinates;
+            const pointer = global.stage.get_context().get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+            const keyboard = global.stage.get_context().get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+            pointer.notify_absolute_motion(GLib.get_monotonic_time(), 800, 800);
+            await delay(200);
+            const drag = async (x, y, endX, endY) => {
+                pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+                await delay(100);
+                events.push({event: 'drag start pointer', expected: [x, y], actual: global.get_pointer().slice(0, 2),
+                    actor: String(global.stage.get_actor_at_pos(Clutter.PickMode.ALL, x, y))});
+                // Let separate compositor events settle pointer placement.
+                pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+                await delay(100);
+                pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+                await delay(100);
+                for (let step = 1; step <= 15; step++) {
+                    pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + (endX - x) * step / 15, y + (endY - y) * step / 15);
+                    await delay(40);
+                }
+                await delay(300);
+                pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+                await delay(1500);
+            };
+            const rect = files.get_frame_rect();
+            events.push({event: 'drag geometry', icon: state[0], frame: {x: rect.x, y: rect.y, width: rect.width, height: rect.height}});
+            pointer.notify_absolute_motion(GLib.get_monotonic_time(), (x1 + x2) / 2, y1 + 50);
+            await delay(100);
+            pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+            await delay(100);
+            pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+            await delay(600);
+            Main.overview.hide();
+            await delay(600);
+            Main.activateWindow(desktop());
+            await drag((x1 + x2) / 2, y1 + 85, rect.x + 500, rect.y + 250);
+            control.activate_action('integrationDragState', null);
+            await delay(200);
+            const sourceState = JSON.parse(control.get_action_state('integrationDragState').get_string()[0]);
+            events.push(sourceState);
+            check('outgoing drag reaches the GTK drag source', sourceState.events.some(event => event.event === 'begin'));
+            const source = Gio.File.new_for_path(GLib.build_filenamev([directory, 'Desktop/test-file.txt']));
+            const destination = documents.get_child('test-file.txt');
+            events.push({event: 'outgoing drag', sourceExists: source.query_exists(null), destinationExists: destination.query_exists(null)});
+            const contents = file => new TextDecoder().decode(file.load_contents(null)[1]);
+            check('Desktop to Documents uses a normal same-filesystem move', !source.query_exists(null) && destination.query_exists(null) &&
+                contents(destination) === 'Disposable Deskspace integration test.\n');
+            if (destination.query_exists(null)) destination.delete(null);
+            for (const [label, modifier, copy] of [['Ctrl-copy', Clutter.KEY_Control_L, true], ['Shift-move', Clutter.KEY_Shift_L, false]]) {
+                if (!source.query_exists(null))
+                    source.replace_contents(new TextEncoder().encode('Disposable Deskspace integration test.\n'), null, false, Gio.FileCreateFlags.NONE, null);
+                await delay(800);
+                const icon = await waitFor(() => {
+                    control.activate_action('integrationDragState', null);
+                    return JSON.parse(control.get_action_state('integrationDragState').get_string()[0]).items.find(item => item.uri === source.get_uri());
+                });
+                const [left, top, right] = icon.coordinates;
+                Main.activateWindow(desktop());
+                await delay(300);
+                keyboard.notify_keyval(GLib.get_monotonic_time(), modifier, Clutter.KeyState.PRESSED);
+                await drag((left + right) / 2, top + 50, rect.x + 500, rect.y + 250);
+                keyboard.notify_keyval(GLib.get_monotonic_time(), modifier, Clutter.KeyState.RELEASED);
+                check(`Desktop to Documents honors ${label}`, source.query_exists(null) === copy && destination.query_exists(null) &&
+                    contents(destination) === 'Disposable Deskspace integration test.\n');
+                if (destination.query_exists(null)) destination.delete(null);
+            }
+            const incoming = documents.get_child('drag-in.txt');
+            const received = Gio.File.new_for_path(GLib.build_filenamev([directory, 'Desktop/drag-in.txt']));
+            for (const [label, modifier, copy] of [['default move', null, false], ['Ctrl-copy', Clutter.KEY_Control_L, true], ['Shift-move', Clutter.KEY_Shift_L, false]]) {
+                if (received.query_exists(null)) received.delete(null);
+                if (!incoming.query_exists(null))
+                    incoming.replace_contents(new TextEncoder().encode('Incoming document drag test.\n'), null, false, Gio.FileCreateFlags.NONE, null);
+                Main.activateWindow(files);
+                await delay(500);
+                if (modifier) keyboard.notify_keyval(GLib.get_monotonic_time(), modifier, Clutter.KeyState.PRESSED);
+                await drag(rect.x + 300, rect.y + 140, 300, 700);
+                if (modifier) keyboard.notify_keyval(GLib.get_monotonic_time(), modifier, Clutter.KeyState.RELEASED);
+                events.push({event: `incoming ${label}`, sourceExists: incoming.query_exists(null), destinationExists: received.query_exists(null)});
+                check(`Documents to Desktop honors ${label}`, incoming.query_exists(null) === copy && received.query_exists(null) &&
+                    contents(received) === 'Incoming document drag test.\n');
+            }
+            if (helper) {
+                events.push({event: 'helper state', skip: helper.skip_taskbar, visible: helper.get_compositor_private().visible,
+                    showing: helper.showing_on_its_workspace(), tabbed: global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).includes(helper)});
+                // Shell 51's switchers and Overview explicitly filter skip_taskbar;
+                // Mutter's unfiltered NORMAL_ALL list deliberately includes it.
+                check('metadata helper is hidden from normal navigation', helper.skip_taskbar &&
+                    !helper.get_compositor_private().visible);
+                await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+                await waitFor(() => !windows().includes(helper));
+                check('disable closes only the metadata helper, leaving the browser open', windows().includes(files));
+                const FilesMetadataWindow = helperController.constructor;
+                const originalCall = FilesMetadataWindow.prototype._call;
+                let openReceived = false;
+                FilesMetadataWindow.prototype._call = async function (...args) {
+                    const result = await originalCall.apply(this, args);
+                    if (args[2] === 'Open') {
+                        openReceived = true;
+                        await delay(300);
+                    }
+                    return result;
+                };
+                try {
+                    await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
+                    await waitFor(() => openReceived);
+                    const pendingHelper = extension.data.filesMetadataWindow;
+                    await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+                    await pendingHelper._pending;
+                    await waitFor(() => windows().filter(window => window.get_gtk_application_id() === 'org.gnome.Nautilus').length === 1);
+                    check('disable during Files Open closes the late helper and preserves the browser', windows().includes(files) &&
+                        pendingHelper._cancellable.is_cancelled() && pendingHelper._path === null && pendingHelper._window === null);
+                } finally {
+                    FilesMetadataWindow.prototype._call = originalCall;
+                }
+                await command(['gnome-extensions', 'enable', 'deskspace@stevenjaycohen.com']);
+                await waitFor(desktop);
+                const replacement = extension.data.filesMetadataWindow?._window;
+                check('re-enable with an existing browser creates exactly one new hidden helper', replacement && replacement !== helper &&
+                    replacement.skip_taskbar && !replacement.get_compositor_private().visible && windows().includes(files) &&
+                    windows().filter(window => window.get_gtk_application_id() === 'org.gnome.Nautilus').length === 2);
+                const desktopProcess = extension.data.currentProcess;
+                const oldOwner = extension.data.filesMetadataWindow._owner;
+                const filesPid = replacement.get_pid();
+                if (filesPid <= 1)
+                    throw new Error('Refusing to signal an invalid isolated Files PID');
+                await command(['kill', '-KILL', String(filesPid)]);
+                await waitFor(() => !windows().includes(replacement));
+                check('force-quitting isolated Files leaves the desktop process running', desktop() &&
+                    extension.data.currentProcess === desktopProcess);
+                // With the previous service killed, this launcher can become
+                // Nautilus's long-lived primary process. Wait for its windows,
+                // rather than waiting for that process to exit.
+                Gio.Subprocess.new(['nautilus', '--new-window', documents.get_path()], Gio.SubprocessFlags.NONE);
+                const restored = await waitFor(() => extension.data.filesMetadataWindow?._window);
+                check('a new Files process restores one hidden helper under its own bus owner', restored !== replacement &&
+                    restored.skip_taskbar && !restored.get_compositor_private().visible &&
+                    extension.data.filesMetadataWindow._owner !== oldOwner);
+            }
+            return;
+        }
         if (GLib.getenv('DESKSPACE_TEST_CASE') === 'fade-toggle') {
             const settings = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj.data.settings;
             for (const previous of [0, 2.5]) {
@@ -179,7 +342,7 @@ export async function run() {
                     keyboard.notify_keyval(GLib.get_monotonic_time(), value, Clutter.KeyState.RELEASED);
                 await delay(200);
             };
-            const browsers = () => windows().filter(window => window.get_gtk_application_id() === 'org.gnome.Nautilus');
+            const browsers = () => windows().filter(window => window.get_gtk_application_id() === 'org.gnome.Nautilus' && !window.skip_taskbar);
             await press(Clutter.KEY_n);
             await waitFor(() => browsers().length === 1);
             check('Ctrl+N on Desktop opens a Nautilus browser on workspace 1', browsers()[0].get_workspace()?.index() === 0);
@@ -216,7 +379,7 @@ export async function run() {
             Main.wm.actionMoveWorkspace(global.workspace_manager.get_workspace_by_index(1));
             await delay(600);
             app.open_new_window(-1);
-            const browser = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+            const browser = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus' && !candidate.skip_taskbar));
             await delay(600);
             check('Files New Window launches a real Nautilus browser', browser.get_pid() !== window.get_pid());
             check('first browser still opens on Desktop with Desktop already in the Files group', browser.get_workspace() === first);
@@ -246,19 +409,21 @@ export async function run() {
             app.activate();
             await delay(500);
             events.push({event: 'Files activation with Desktop alone', focusTitle: global.display.focus_window?.get_title(),
-                browserWindows: windows().filter(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus').length});
+                browserWindows: windows().filter(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus' && !candidate.skip_taskbar).length});
             check('native Files activation selects Desktop when no browser is open',
-                global.display.focus_window === window && !windows().some(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+                global.display.focus_window === window && !windows().some(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus' && !candidate.skip_taskbar));
             app.open_new_window(-1);
-            let reopened = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+            let reopened = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus' && !candidate.skip_taskbar));
             check('Files New Window still works after closing the last browser', reopened.get_workspace() === first);
             app.request_quit();
             await delay(700);
             check('quitting Files closes browsers without terminating Desktop',
-                !windows().some(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus') &&
+                !windows().some(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus' && !candidate.skip_taskbar) &&
                 desktop() === window && extension.data.currentProcess === process);
             app.open_new_window(-1);
-            reopened = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus'));
+            reopened = await waitFor(() => windows().find(candidate => candidate.get_gtk_application_id() === 'org.gnome.Nautilus' && !candidate.skip_taskbar));
+            await waitFor(() => extension.data.filesMetadataWindow?._window);
+            check('Files reopening restores its hidden metadata helper', extension.data.filesMetadataWindow._window.skip_taskbar);
             await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
             await waitFor(() => surfaces().length === 0);
             check('disabling Desktop leaves Nautilus running under Files',
@@ -327,7 +492,7 @@ export async function run() {
                 'org.gnome.Nautilus.desktop');
         check('desktop fade completes', desktop().get_compositor_private()?.opacity === 255);
         await command(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')]);
-        let files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
+        let files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus' && !window.skip_taskbar));
         await delay(600);
         check('first Files window opens on Desktop', files.get_workspace() === first);
         files.maximize();
@@ -375,7 +540,7 @@ export async function run() {
         check('closing Files on Desktop stays on workspace 1 with another app open',
             global.workspace_manager.get_active_workspace_index() === 0 && windows().includes(app));
         await command(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')]);
-        files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
+        files = await waitFor(() => windows().find(window => window.get_gtk_application_id() === 'org.gnome.Nautilus' && !window.skip_taskbar));
         files.change_workspace(global.workspace_manager.get_workspace_by_index(global.workspace_manager.n_workspaces - 1));
         await delay(600);
         app.change_workspace(global.workspace_manager.get_workspace_by_index(
@@ -427,7 +592,7 @@ export async function run() {
             extension.data.currentProcess === restartedProcess);
         extension.updateDesktopGeometry();
         Gio.Subprocess.new(['nautilus', '--new-window', GLib.getenv('DESKSPACE_TEST_DESKTOP')], Gio.SubprocessFlags.NONE);
-        await waitFor(() => windows().some(window => window.get_gtk_application_id() === 'org.gnome.Nautilus'));
+        await waitFor(() => windows().some(window => window.get_gtk_application_id() === 'org.gnome.Nautilus' && !window.skip_taskbar));
         await command(['gjs', '-m', GLib.getenv('DESKSPACE_TEST_COMPONENT_SCRIPT')]);
         const componentFile = Gio.File.new_for_path(GLib.build_filenamev([
             GLib.path_get_dirname(GLib.getenv('DESKSPACE_TEST_RESULTS')), 'components.json']));

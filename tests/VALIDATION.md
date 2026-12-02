@@ -1,5 +1,108 @@
 # Packaging and integration validation — 2026-12-01
 
+## Folder-like dragging and the Files metadata helper
+
+Deskspace now opens a hidden Nautilus window on Desktop before starting its GTK
+desktop process. This keeps Nautilus's directory metadata loaded for outgoing drag
+decisions. The workaround, public calls used, ownership checks, cancellation, and
+compatibility risks are documented in `BACKEND_INTERFACE.md`. README is unchanged.
+
+Drops onto Desktop and its folder icons now prefer Move when the first source is
+deletable and shares the destination filesystem, and Copy otherwise. GTK/Wayland
+still negotiate Ctrl-copy and Shift-move; the background no longer overrides an
+explicit Copy. File transfers remain Nautilus operations. No application data,
+settings identity, separate-process window authentication, or installation layout
+was changed.
+
+Results actually obtained on GNOME Shell/Mutter 51.0, Nautilus 51.0.1 and GTK 4.24.1:
+
+| Check | Result |
+| --- | --- |
+| JavaScript model regressions | 147/147 passed |
+| Python packaging tests | 17/17 passed |
+| JavaScript / Python syntax | 45 / 6 files passed |
+| Native same-filesystem drags and helper lifecycle | 17/17 passed |
+| Native Files/Desktop identity, ordinary Quit/reopen | 19/19 passed |
+| Native two-monitor regression, primary-only workspaces | 53/53 passed |
+| Native two-monitor regression, workspaces on every monitor | 53/53 passed |
+| Native cold Shell startup and fade | 8/8 passed |
+| ZIP build, runtime source comparison, permissions and exclusions | passed |
+| `git diff --check` | passed |
+
+Commands used for the final checks and named native probes:
+
+```bash
+node --experimental-vm-modules tests/workspaces.test.cjs
+python3 -B -m unittest discover -s tests -p test_packaging.py
+python3 -B tests/run_gnome_integration.py --case file-drag --report /tmp/deskspace-drop-complete.json
+python3 -B tests/run_gnome_integration.py --case files-identity --report /tmp/deskspace-files-helper-recovery-final.json
+python3 -B tests/run_gnome_integration.py --monitors 2 --report /tmp/deskspace-helper-regression-primary-fixed.json
+python3 -B tests/run_gnome_integration.py --monitors 2 --all-monitor-workspaces --report /tmp/deskspace-helper-regression-all.json
+python3 -B tests/run_gnome_integration.py --case startup --report /tmp/deskspace-helper-cold-start.json
+```
+
+The drag probe sends virtual pointer/keyboard events between real GTK windows and
+checks destination contents and whether the source remains. It verifies default
+Move, Ctrl-copy and Shift-move in both directions between private Desktop and
+Documents directories on the same filesystem. It also checks a hidden helper,
+disable while Files Open is pending, preservation of an existing browser,
+disable/re-enable, SIGKILL of the isolated Nautilus process, survival of Deskspace's
+GTK process, and helper recreation under Nautilus's new unique bus owner.
+
+The full native suites cover workspace 1, Alt-Tab identity, dock visibility,
+Overview navigation, Files placement/maximize/fullscreen/restore, ordinary-app
+separation, fade completion, monitor surfaces, disabled preferences, GTK settings
+widgets, real Nautilus rename/copy, client restart, rapid enable cycles, and failed
+startup recovery. The cold-start probe confirms GTK still launches during Shell
+startup, with the fade deferred until startup completes.
+
+The first full native run passed 51/53 checks: making the helper sticky alone did
+not exclude it from Deskspace's workspace counts. Explicit helper exclusion fixed
+empty-workspace Overview and maximized-app separation; both configurations then
+passed 53/53. Force-quit testing also found simultaneous browser/helper creation,
+now resolved using Nautilus's exported window-to-folder mapping. Ordinary Quit can
+leave the service alive, so browser mapping also restores a closed helper.
+
+The metadata-only experiment returned two successful SearchProvider2 replies but
+the subsequent real outgoing drag still copied. A disposable URI-only provider
+matching GTK4 DING also reproduced the copy. Early drag probes that failed to
+reach GTK, and a force-quit probe that waited for Nautilus's long-lived primary
+process to exit, were corrected; those preliminary failures aren't counted as
+successful product checks. Experimental provider changes were removed.
+
+One earlier integrated run saved 11 passing checks, then failed in Python runtime
+cleanup on a document-portal mount. Its runtime `.dsr-ni_vmqja/` remains; it was not
+manually traversed or unmounted. The runner now checks mount metadata and preserves
+mounted runtimes with an explicit warning rather than recursively cleaning them.
+The pre-existing `.dsr-z7zfhubi/` from the fade work is also untouched. Later final
+native runs exited successfully. Private-session portal/selection warnings and
+Shell teardown assertions remain in the reports; no live-session validation is
+implied. Meson reported unavailable pkg-config/CMake during optional GIO discovery;
+the ZIP build completed and its real GTK application ran in the native tests.
+
+Reports are under `/tmp/`: `deskspace-drop-complete.json`,
+`deskspace-files-helper-recovery-final.json`,
+`deskspace-helper-regression-primary-fixed.json`,
+`deskspace-helper-regression-all.json`, and `deskspace-helper-cold-start.json`.
+The final two-monitor suites include the workspace-occupancy fix. Validation used
+private installations and did not change the user's live settings or submit an
+external bug report. After validation, `./local_install.sh` installed the unified
+package locally without disabling Deskspace. Installed runtime files matched the
+checkout, the GTK entry point remained executable, and Deskspace reported Enabled:
+Yes / State: ACTIVE before and after installation. This verifies installation on
+disk; the next Shell session loads the new JavaScript modules.
+
+Remaining manual checks:
+
+- Physical mouse/touchpad drags, including modifier changes during a drag.
+- Transfers to another physical filesystem, removable disks and network folders;
+  cross-filesystem defaults are model-tested, not exercised with a real second disk.
+- Normal login/logout, visual startup smoothness and any helper-window flash.
+- Real monitor hotplug and mixed scaling.
+- Opening another Desktop-folder browser at exactly the same time as the helper.
+  If both new windows show Desktop, the safe result is a warning with both left
+  untouched; do not hide or close a user window based on its title.
+
 ## Deskspace Fade In toggle
 
 The duration slider is replaced by the boolean `desktop-fade-in` switch, labeled

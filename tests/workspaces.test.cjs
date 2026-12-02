@@ -103,6 +103,8 @@ async function fixture(activeIndex = 1, logConsole = console) {
                 ? {OverviewBackground: class {}} : specifier === './backendProtocol.js'
                     ? {BACKEND_INTERFACE_VERSION: 2, BACKEND_INCOMPATIBLE_EXIT_STATUS: 78,
                         BACKEND_APPLICATION_ID: 'com.stevenjaycohen.deskspace'}
+                    : specifier === './filesMetadataWindow.js'
+                        ? {FilesMetadataWindow: class {enable() { return Promise.resolve(); } disable() {}}}
                     : specifier === './desktopApplication.js'
                         ? {findDesktopApplication: async () => ({argv: ['desktop']}), registerDesktopApplication: async () => {}} : {default: {}});
             return new vm.SyntheticModule(Object.keys(exports), function () {
@@ -896,6 +898,26 @@ test('active standalone extensions prevent duplicate handling and hand off when 
     assert.equal(controller._components[1].running, true);
     controller.disable();
     assert.equal(f.timers.size, 0);
+});
+
+test('hidden Files helper does not occupy workspaces for Overview or app separation', async () => {
+    const f = await behaviorsFixture(0);
+    f.add(new f.Window());
+    const helper = new f.Window('Metadata', false, false);
+    helper.requestedSticky = true;
+    helper._deskspaceMetadataHelper = true;
+    helper.skip_taskbar = true;
+    helper.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    assert.equal(helper.is_always_on_all_workspaces(), false, 'user-sticky is not always-sticky');
+    const maximize = new f.MaximizeWorkspaceBehavior(f.settings);
+    assert.equal(maximize.getFirstFreeMonitor(f.manager, 0), 1);
+    assert.equal(maximize.getLastOcupiedMonitor(f.manager, 2, 0), 0);
+    const overview = new f.EmptyWorkspaceOverviewBehavior();
+    overview.enable();
+    f.switchTo(1);
+    f.flush();
+    assert.equal(f.Main.overview.visible, true);
+    overview.disable();
 });
 
 test('empty workspace overview is deferred, coalesced, and never shown over occupied Desktop', async () => {
@@ -2452,7 +2474,7 @@ test('destroying a grid cancels a pending drop before disconnecting and releasin
         'gi://Gdk?version=4.0': {default: {ContentFormats: {new: () => ({})}, DragAction: {MOVE: 1, COPY: 2, ASK: 4}}},
         './signalManager.js': signalManager,
         './enums.js': {MIME_TYPES: []},
-        './dndClipboardUtils.js': {manageIconDrop: () => pending},
+        './dndClipboardUtils.js': {manageIconDrop: () => pending, setDropActions: () => () => 1},
     });
     const grid = Object.create(DesktopGrid.prototype);
     Object.assign(grid, {_signal_list: [], _dropCancellables: new Set(), _fileItems: {},
@@ -2471,6 +2493,251 @@ test('destroying a grid cancels a pending drop before disconnecting and releasin
     assert.equal(grid._window, null);
     assert.equal(grid._desktopManager, null);
     assert.equal(target.signals.size, 0);
+});
+
+async function metadataHelperFixture() {
+    const f = await fixture(0, {log() {}, warn() {}, error() {}});
+    class Token extends Signals {
+        cancel() { this.cancelled = true; this.emit('cancelled'); }
+        is_cancelled() { return Boolean(this.cancelled); }
+    }
+    class Variant {
+        constructor(_type, value) { this.value = value; }
+        deep_unpack() { return this.value; }
+    }
+    let appeared;
+    let unwatched = 0;
+    const {FilesMetadataWindow} = await f.load('filesMetadataWindow.js', {
+        'gi://Gio': {default: {Cancellable: Token, File: {new_for_path: path => ({get_uri: () => `file://${path}`})},
+            DBus: {session: {}}, BusNameWatcherFlags: {NONE: 0},
+            bus_watch_name_on_connection(_connection, _name, _flags, callback) { appeared = callback; return 7; },
+            bus_unwatch_name(id) { assert.equal(id, 7); unwatched++; }}},
+        'gi://GLib': {default: {...f.GLib, Variant, UserDirectory: {DIRECTORY_DESKTOP: 0},
+            get_user_special_dir: () => '/Desktop', get_monotonic_time: () => 0}},
+        'gi://GObject': {default: {Object: {prototype: Signals.prototype}, signal_handler_disconnect: (object, id) => object.disconnect(id)}},
+    });
+    const helper = new FilesMetadataWindow();
+    const calls = [];
+    helper._call = async (path, iface, method, parameters) => { calls.push({path, iface, method, parameters}); };
+    let queries = 0;
+    helper._paths = async () => ++queries === 1 ? ['/existing'] : ['/existing', '/helper'];
+    const window = Object.assign(new Signals(), {
+        hide_from_window_list() { this.hidden = true; }, stick() { this.sticky = true; },
+        inhibit_mapped() { this.inhibited = true; },
+    });
+    helper._waitForWindow = async () => window;
+    return {...f, helper, calls, window, FilesMetadataWindow,
+        appeared: owner => appeared(null, 'org.gnome.Nautilus', owner), unwatched: () => unwatched};
+}
+
+test('Files metadata helper hides its own new window and closes only that path on disable', async () => {
+    const {helper, calls, window} = await metadataHelperFixture();
+    await helper.enable();
+    assert.equal(window.hidden && window.sticky && window.inhibited, true);
+    assert.equal(helper._path, '/helper');
+    assert.deepEqual(Array.from(calls[0].parameters.deep_unpack()[0]), ['file:///Desktop']);
+    helper.disable();
+    assert.equal(window.signals.size, 0);
+    assert.equal(helper._cancellable.is_cancelled(), true);
+    assert.equal(calls[1].path, '/helper');
+    assert.equal(calls[1].parameters.deep_unpack()[0], 'close-current-view');
+    assert.equal(helper._window, null);
+    helper.disable();
+    assert.equal(calls.length, 2);
+});
+
+test('disable during an irrevocable Files Open request closes its late window without hiding another', async () => {
+    const {helper, calls, window} = await metadataHelperFixture();
+    let complete;
+    helper._call = async (path, iface, method) => {
+        calls.push({path, method});
+        if (method === 'Open') await new Promise(resolve => { complete = resolve; });
+    };
+    const opening = helper.enable();
+    await new Promise(resolve => setImmediate(resolve));
+    helper.disable();
+    complete();
+    await opening;
+    assert.equal(window.hidden, undefined);
+    assert.equal(helper._window, null);
+    assert.deepEqual(calls.map(call => call.method), ['Open', 'Activate']);
+    assert.equal(calls[1].path, '/helper');
+});
+
+test('a new Nautilus bus owner restores the helper once and disable removes its owner watch', async () => {
+    const f = await metadataHelperFixture();
+    await f.helper.enable();
+    f.helper._owner = ':1.old';
+    f.window.emit('unmanaged');
+    let queries = 0;
+    f.helper._paths = async () => ++queries === 1 ? ['/browser'] : ['/browser', '/new-helper'];
+    f.appeared(':1.new');
+    await new Promise(resolve => setImmediate(resolve));
+    await f.helper._pending;
+    assert.equal(f.helper._owner, ':1.new');
+    assert.equal(f.helper._path, '/new-helper');
+    assert.equal(f.calls.filter(call => call.method === 'Open').length, 2);
+    f.appeared(':1.new');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.calls.filter(call => call.method === 'Open').length, 2);
+    f.helper.disable();
+    assert.equal(f.unwatched(), 1);
+    f.appeared(':1.later');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.calls.filter(call => call.method === 'Open').length, 2);
+});
+
+test('a browser opening on the same Files service restores a helper closed by Quit', async () => {
+    const f = await metadataHelperFixture();
+    await f.helper.enable();
+    f.helper._owner = ':1.same';
+    f.window.emit('unmanaged');
+    let queries = 0;
+    f.helper._paths = async () => ++queries === 1 ? ['/browser'] : ['/browser', '/restored-helper'];
+    const browser = new f.Window('Documents', false, false);
+    browser.get_gtk_unique_bus_name = () => ':1.same';
+    browser.get_gtk_application_id = () => 'org.gnome.Nautilus';
+    f.windowManager.emit('map', {meta_window: browser});
+    await new Promise(resolve => setImmediate(resolve));
+    await f.helper._pending;
+    assert.equal(f.helper._path, '/restored-helper');
+    assert.equal(f.calls.filter(call => call.method === 'Open').length, 2);
+    f.helper.disable();
+    assert.equal(f.helper._browserMapId, 0);
+});
+
+test('ambiguous concurrent Files windows are left untouched instead of guessed from their titles', async () => {
+    const {helper, calls, window} = await metadataHelperFixture();
+    let queries = 0;
+    helper._paths = async () => ++queries === 1 ? ['/existing'] : ['/existing', '/user-window', '/helper'];
+    helper._call = async (_path, _iface, method) => {
+        calls.push({method});
+        return {deep_unpack: () => [{deep_unpack: () => ({'/user-window': ['file:///Desktop'], '/helper': ['file:///Desktop']})}]};
+    };
+    await helper.enable();
+    assert.equal(window.hidden, undefined);
+    assert.equal(helper._path, null);
+    assert.deepEqual(calls.map(call => call.method), ['Open', 'Get']);
+    helper.disable();
+});
+
+test('concurrent new browser and helper are identified by their exported folders', async () => {
+    const {helper, calls, window} = await metadataHelperFixture();
+    let queries = 0;
+    helper._paths = async () => ++queries === 1 ? [] : ['/browser', '/helper'];
+    helper._call = async (_path, _iface, method) => {
+        calls.push({method});
+        return {deep_unpack: () => [{deep_unpack: () => ({'/browser': ['file:///Documents'], '/helper': ['file:///Desktop']})}]};
+    };
+    await helper.enable();
+    assert.equal(helper._path, '/helper');
+    assert.equal(window.hidden, true);
+    helper.disable();
+});
+
+test('cancelling the helper map wait releases its signal and timeout before closing', async () => {
+    const f = await metadataHelperFixture();
+    const helper = new f.FilesMetadataWindow();
+    helper._owner = ':1.100';
+    helper._path = '/helper';
+    const existingSignals = f.windowManager.signals.size;
+    const pending = helper._waitForWindow();
+    helper._cancellable.cancel();
+    await assert.rejects(pending, /cancelled/);
+    assert.equal(helper._cancellable.signals.size, 0);
+    assert.equal(f.windowManager.signals.size, existingSignals);
+    assert.equal(f.timers.size, 0);
+});
+
+test('file drop defaults match Files for filesystem boundaries and source deletion permissions', async () => {
+    const f = await fixture();
+    let sourceFs = 'local', targetFs = 'local', deletable = true;
+    const source = {query_info_async_promise: async () => ({
+        get_attribute_string: () => sourceFs, get_attribute_boolean: () => deletable,
+    })};
+    const target = {get_uri: () => 'file:///Desktop', query_info_async_promise: async () => ({get_attribute_string: () => targetFs})};
+    const {defaultFileDropAction} = await f.load('app/dndClipboardUtils.js', {
+        'gi://GLib': {default: f.GLib},
+        'gi://Gio': {default: {File: {new_for_uri: () => source}, FileQueryInfoFlags: {NONE: 0}}},
+        'gi://Gdk?version=4.0': {default: {DragAction: {COPY: 1, MOVE: 2}}},
+    });
+    const choose = () => defaultFileDropAction(['file:///Documents/a.txt'], target, new Cancellable());
+    assert.equal(await choose(), 2);
+    targetFs = 'external';
+    assert.equal(await choose(), 1);
+    targetFs = 'local';
+    deletable = false;
+    assert.equal(await choose(), 1);
+    deletable = true;
+    sourceFs = null;
+    assert.equal(await choose(), 1);
+    assert.equal(await defaultFileDropAction([], target, null), 1);
+    assert.equal(await defaultFileDropAction(['trash:///a.txt'], target, null), 2);
+});
+
+test('desktop background honors the negotiated copy or move instead of overriding Ctrl-copy', async () => {
+    const f = await fixture();
+    const operations = [];
+    const {DesktopManager} = await f.load('app/desktopManager.js', {
+        './enums.js': {DndTargetInfo: {URI_LIST: 'text/uri-list'}},
+        './desktopIconsUtil.js': {getDesktopDir: () => ({get_uri: () => 'file:///Desktop'})},
+        './dbusUtils.js': {RemoteFileOperations: {
+            MoveURIsRemote: (...args) => operations.push(['move', ...args]),
+            CopyURIsRemote: (...args) => operations.push(['copy', ...args]),
+        }},
+    });
+    const manager = Object.assign(Object.create(DesktopManager.prototype), {
+        onDragLeave() {}, clearFileCoordinates() {}, desktopFsId: 'local',
+    });
+    const info = {mimetype: 'text/uri-list', filelist: ['file:///Documents/a.txt']};
+    manager.onDragDataReceived(info, 0, 0, false);
+    manager.onDragDataReceived(info, 0, 0, true);
+    assert.deepEqual(operations.map(operation => operation[0]), ['copy', 'move']);
+});
+
+test('drop handling preserves explicit actions and uses the filesystem default for ambiguous actions', async () => {
+    const f = await fixture();
+    const {manageIconDrop} = await f.load('app/dndClipboardUtils.js', {
+        'gi://GLib': {default: f.GLib},
+        'gi://Gdk?version=4.0': {default: {DragAction: {COPY: 1, MOVE: 2, ASK: 4, is_unique: action => [1, 2, 4].includes(action)}}},
+        './enums.js': {MIME_TYPES: [], DndTargetInfo: {URI_LIST: 'text/uri-list'}},
+        './fileUtils.js': {readAll: async () => new TextEncoder().encode('file:///Documents/a.txt\r\n')},
+    });
+    for (const [offered, preferred, expected] of [[1, 2, 1], [2, 1, 2], [3, 2, 2], [4, 1, 1]]) {
+        const finishes = [];
+        const info = await manageIconDrop({}, {
+            get_actions: () => offered, read_async_promise: async () => [{}, 'text/uri-list'],
+            finish: action => finishes.push(action),
+        }, null, preferred);
+        assert.equal(info.action, expected);
+        // The D-Bus operation owns source removal; the drag source must not delete it early.
+        assert.deepEqual(finishes, [1]);
+    }
+});
+
+test('leaving a drop target cancels its preload and prevents late status updates', async () => {
+    const f = await fixture();
+    let complete;
+    const io = new Promise(resolve => { complete = resolve; });
+    const statuses = [];
+    const owner = {connectSignal: (target, name, fn) => target.connect(name, fn), _dropCancellables: new Set()};
+    const {setDropActions} = await f.load('app/dndClipboardUtils.js', {
+        'gi://GLib': {default: f.GLib}, 'gi://Gio': {default: {Cancellable}},
+        'gi://Gdk?version=4.0': {default: {DragAction: {COPY: 1, MOVE: 2}}},
+        './enums.js': {DndTargetInfo: {URI_LIST: 'text/uri-list'}},
+        './fileUtils.js': {readAll: async () => new Uint8Array()},
+    });
+    const target = new Signals();
+    const preferred = setDropActions(owner, target, () => null);
+    target.emit('drag-enter', {read_async_promise: () => io, status: (...args) => statuses.push(args)});
+    const token = [...owner._dropCancellables][0];
+    target.emit('drag-leave');
+    complete([{}, 'text/uri-list']);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(token.is_cancelled(), true);
+    assert.equal(owner._dropCancellables.size, 0);
+    assert.equal(preferred(), 1);
+    assert.deepEqual(statuses, []);
 });
 
 test('cancelled drop IO is closed and finishes unsuccessfully without starting a file operation', async () => {

@@ -584,15 +584,12 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
         const validFormats = Gdk.ContentFormats.new(Enums.MIME_TYPES);
         dropTarget.set_actions(Gdk.DragAction.MOVE | Gdk.DragAction.COPY | Gdk.DragAction.ASK);
 
-        this.connectSignal(dropTarget, 'drag-enter', (widget, drop) => {
-            drop.status(Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK,
-                Gdk.DragAction.MOVE);
-            return Gdk.DragAction.MOVE;
-        });
+        const preferredAction = dndClipboardUtils.setDropActions(this, dropTarget,
+            () => this.trustedDesktopFile ? null : this._file);
 
         this.connectSignal(dropTarget, 'drag-motion', (widget, drop, x, y) => {
             this.highLightDropTarget(x, y);
-            return Gdk.DragAction.MOVE;
+            return preferredAction();
         });
 
         this.connectSignal(dropTarget, 'drag-leave', () => {
@@ -605,7 +602,7 @@ export var FileItem = class extends desktopIconItem.desktopIconItem {
             pendingDrops.add(cancellable);
             let dropInfo;
             try {
-                dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, cancellable);
+                dropInfo = await dndClipboardUtils.manageIconDrop(this, drop, cancellable, preferredAction());
             } finally {
                 pendingDrops.delete(cancellable);
             }

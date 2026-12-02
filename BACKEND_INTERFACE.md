@@ -73,6 +73,64 @@ waits for Shell's application cache before launching GTK. Disable cancels this w
 error without launching or retrying. No root access, desktop-database
 command, background service, or independent application installation is required.
 
+## Why Files keeps a hidden Desktop window
+
+Nautilus 51 chooses an external drop's default action using filesystem and deletion
+metadata from its own file cache. If it hasn't loaded the source file, a drag from
+Desktop into a Files browser can copy even when both folders are on the same disk.
+Deskspace already supplies the file URIs and GTK file list; adding those formats
+doesn't populate Nautilus's cache. In our native test, two successful metadata-only
+`SearchProvider2.GetResultMetas` requests still left the next drag copying. Keeping
+the Desktop directory open in Files made that same drag move.
+
+`filesMetadataWindow.js` keeps one Files window open to Desktop as a cache-warming
+workaround. Nautilus's normal directory monitoring keeps its file information live.
+The helper is hidden from the switchers and Overview, and its mapped surface is
+inhibited. It is sticky so Shell doesn't retain workspaces for it; Deskspace's
+workspace policies explicitly exclude the identified helper from their window
+counts. Deskspace's authenticated GTK subprocess still draws the
+desktop icons. Actual transfers still use Nautilus's existing file-operation APIs.
+
+The Shell frontend opens the helper through `org.gtk.Application.Open` with the
+`new-window` hint. It compares exported GTK window paths before and after the
+request. If a browser opens concurrently, it waits for `OpenWindowsWithLocations`
+and accepts only the single new window showing Desktop. It also matches the window's unique bus
+name: an application ID, title, or reused path alone isn't enough to identify it.
+If concurrent window creation makes the result ambiguous, it leaves all those
+windows untouched and logs a warning. Desktop remains available, but the outgoing
+move default may need a disable/re-enable to recover in that case.
+
+Disable closes only the identified helper through its window's `close-current-view`
+action. An Open request that Files has already received can't be retracted: if
+disable interrupts it, bounded cleanup finishes identifying and closing that window.
+Calls stay pinned to the original bus owner, so a restarted Nautilus instance cannot
+receive cleanup meant for its predecessor. The owner watch is removed on disable;
+while enabled, a new Files bus owner causes the helper to be recreated. If Quit
+closes its windows but leaves the service alive, opening a browser restores the
+helper through the map signal instead. A failed
+close restores the helper's visibility so it doesn't leave an inaccessible window.
+
+Drops onto Deskspace's background and folder icons asynchronously check filesystem
+identity and whether the source can be deleted. They prefer Move on the same
+filesystem and Copy otherwise, leaving Ctrl/Shift negotiation to GTK and Wayland.
+The drop handler honors that negotiated choice instead of overriding Ctrl-copy.
+The target owns the complete Nautilus D-Bus operation, including source removal;
+it doesn't ask the drag source to delete files before that operation finishes.
+
+This workaround depends on Nautilus's exported GTK window paths and close action,
+as well as Shell's skip-taskbar filtering and mapping inhibition. Recheck those
+contracts when porting GNOME. The native tests check real file contents and source
+removal, not just the drag cursor. Physical input, cross-disk transfers, and normal
+login/logout remain manual checks; see `tests/VALIDATION.md`.
+
+Current GTK4 DING was inspected at commit
+[`7e0b552`](https://github.com/X00LA/desktop-icons-ng/blob/7e0b5520d437acdd3cb592143a6f5f1c953c4629/app/desktopGrid.js#L1907).
+Its outgoing source offers URI-based formats without this helper. Testing those
+formats in Deskspace's disposable installation reproduced the same Nautilus 51
+copy default. This was a source comparison and targeted experiment, not a live
+test of the complete upstream extension. Nautilus's decision is implemented in
+[`nautilus-dnd.c`](https://github.com/GNOME/nautilus/blob/51.0.1/src/nautilus-dnd.c#L161).
+
 ## Upstream packaging reference
 
 Reviewed GTK4 DING's actual implementation:
