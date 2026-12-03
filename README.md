@@ -57,8 +57,6 @@ Open **Flowspace's preferences** in the Extensions app. All three options are en
 
 Flowspace also avoids doubling up: if a corresponding standalone extension is active, it lets that extension handle the same behavior.
 
-**Coming from Deskspace?** Disable Deskspace before enabling Flowspace, because their workspace behaviors overlap. Flowspace doesn't manage desktop icons or reserve a desktop workspace; it leaves your Desktop files and existing Deskspace preferences alone.
-
 ## Credits
 
 Flowspace combines ideas from three GNOME extensions:
@@ -67,7 +65,7 @@ Flowspace combines ideas from three GNOME extensions:
 - **[Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace)** by **fthx**. Flowspace independently implements this behavior.
 - **Window Is Ready – Notification Remover** by **nunofarruca**. Flowspace independently implements the attention cue while preserving GNOME's notification.
 
-The project began as Deskspace, which used **Desktop Icons NG (DING)** by **Sergio Costas**, building on earlier work by **Carlos Soriano**. That history remains in Git; Flowspace has no DING runtime dependency.
+Flowspace evolved from an unreleased Deskspace prototype that used **Desktop Icons NG (DING)** by **Sergio Costas**, based on earlier work by **Carlos Soriano**. The prototype's history remains in Git; Flowspace does not include its desktop-icon code.
 
 ## Contributing and license
 
