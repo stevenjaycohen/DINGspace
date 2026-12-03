@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.flowspace" path="/org/gnome/shell/extensions/flowspace/">
+    <key name="maximize-windows-to-workspace" type="b">
+      <default>true</default>
+      <summary>Move maximized and fullscreen windows to workspaces</summary>
+      <description>Separate applications into workspaces and regroup them when restored.</description>
+    </key>
+    <key name="overview-on-empty-workspace" type="b">
+      <default>true</default>
+      <summary>Show Overview on empty workspaces</summary>
+      <description>Open Activities Overview when a workspace becomes empty.</description>
+    </key>
+    <key name="window-attention-system-bell" type="b">
+      <default>true</default>
+      <summary>Use system bell for “Window is ready” alerts</summary>
+      <description>Play the system bell instead of showing a banner. Keep the notification in the notification list.</description>
+    </key>
+  </schema>
+</schemalist>

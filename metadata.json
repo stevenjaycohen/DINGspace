@@ -1,10 +1,10 @@
 {
-    "description": "The workspace for your Desktop. A spatial desktop on the first GNOME workspace, based on Desktop Icons NG (DING). Supports clipboard copy, cut, and paste for desktop file operations.",
-    "name": "Deskspace",
+    "name": "Flowspace",
+    "description": "Smoother workflows: separate maximized apps, show Overview on empty workspaces, and use a bell for window attention.",
+    "uuid": "flowspace@stevenjaycohen.com",
     "shell-version": [
         "51"
     ],
-    "uuid": "deskspace@stevenjaycohen.com",
-    "settings-schema": "org.gnome.shell.extensions.deskspace",
-    "url": "https://github.com/stevenjaycohen/deskspace"
+    "settings-schema": "org.gnome.shell.extensions.flowspace",
+    "url": "https://github.com/stevenjaycohen/flowspace"
 }

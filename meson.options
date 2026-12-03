@@ -1,2 +1,0 @@
-option('extension_uuid', type : 'string', value : 'deskspace@stevenjaycohen.com', description : 'The extension uuid. Can be configured for those distros that include their own version and do not allow to install this one from extensions.gnome.org.')
-option('extension_name', type : 'string', value : 'Deskspace', description : 'The extension name. Can be configured for those distros that include their own version and do not allow to install this one and do not allow to install this one from extensions.gnome.org.')

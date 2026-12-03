@@ -21,15 +21,12 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 // Adapted from Maximize Window Into New Workspace, installed version 5.
 // https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace
-// This integrated copy is maintained by Deskspace; preserve the GPL notice above.
+// This integrated copy is maintained by Flowspace; preserve the GPL notice above.
 /**
  * Separate maximized apps and regroup them on restore, respecting monitor mode.
- * Desktop surfaces are excluded. With keep-files-on-workspace enabled, move the
- * separating app rather than reordering Files away from the user's chosen workspace.
  */
 export class MaximizeWorkspaceBehavior {
-    constructor(settings = null) {
-        this._desktopSettings = settings;
+    constructor() {
         this._resetState();
     }
 
@@ -42,28 +39,11 @@ export class MaximizeWorkspaceBehavior {
         this._startupComplete = false;
     }
 
-    _isFilesWindow(win) {
-        if (win._deskspaceNewWindowHerePending)
-            return true;
-        return !win.customJS_ding?._desktopConfigured &&
-            (this._desktopSettings?.get_boolean('keep-files-on-workspace') ?? true) &&
-            (win.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
-             win.get_wm_class?.() === 'org.gnome.Nautilus');
-    }
-
-    _moveWindow(win, index) {
-        const manager = win.get_display().get_workspace_manager();
-        const follow = win.get_workspace() === manager.get_active_workspace();
-        win.change_workspace_by_index(index, false);
-        if (follow && !win.minimized)
-            Main.activateWindow(win);
-    }
-
     // First free workspace on the specified monitor
     getFirstFreeMonitor(manager, mMonitor) {
         const n = manager.get_n_workspaces();
         for (let i = 0; i < n; i++) {
-            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
+            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
             if (winCount < 1)
                 return i;
         }
@@ -73,13 +53,13 @@ export class MaximizeWorkspaceBehavior {
     // last occupied workspace on the specified monitor
     getLastOcupiedMonitor(manager, nCurrent, mMonitor) {
         for (let i = nCurrent - 1; i >= 0; i--) {
-            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
+            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
             if (winCount > 0)
                 return i;
         }
         const n = manager.get_n_workspaces();
         for (let i = nCurrent + 1; i < n; i++) {
-            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
+            const winCount = manager.get_workspace_by_index(i).list_windows().filter(w => !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor).length;
             if (winCount > 0)
                 return i;
         }
@@ -87,8 +67,6 @@ export class MaximizeWorkspaceBehavior {
     }
 
     placeOnWorkspace(win) {
-        if (win.customJS_ding?._desktopConfigured || this._isFilesWindow(win))
-            return;
 
         // Don't reorder workspaces if overview is visible (prevents triggering overview at login)
         if (Main.overview.visible) {
@@ -105,7 +83,7 @@ export class MaximizeWorkspaceBehavior {
         // Reorder the workspaces and move all other window
 
         const mMonitor = win.get_monitor();
-        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
+        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
         if (wList.length >= 1) {
             const manager = win.get_display().get_workspace_manager();
             const current = manager.get_active_workspace_index();
@@ -118,12 +96,6 @@ export class MaximizeWorkspaceBehavior {
                 // No free monitor: do nothing
                 if (firstfree === -1)
                     return;
-                if (wList.some(w => this._isFilesWindow(w))) {
-                    // Leave Files on its workspace; move only the separating app.
-                    this._moveWindow(win, firstfree);
-                    this._windowidsMaximized[win.get_id()] = 'move';
-                    return;
-                }
                 if (current < firstfree) {
                     if (bMap) {
                         // show new window on next free monitor (last on dynamic workspaces)
@@ -162,13 +134,8 @@ export class MaximizeWorkspaceBehavior {
                 if (firstfree === -1)
                     return;
                 // show the window on the workspace with the empty monitor
-                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
-                const wListfirstfree = manager.get_workspace_by_index(firstfree).list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
-                if ([...wListcurrent, ...wListfirstfree].some(w => this._isFilesWindow(w))) {
-                    this._moveWindow(win, firstfree);
-                    this._windowidsMaximized[win.get_id()] = 'move';
-                    return;
-                }
+                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
+                const wListfirstfree = manager.get_workspace_by_index(firstfree).list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
                 if (current < firstfree) {
                     manager.reorder_workspace(manager.get_workspace_by_index(firstfree), current);
                     manager.reorder_workspace(manager.get_workspace_by_index(current + 1), firstfree);
@@ -199,13 +166,9 @@ export class MaximizeWorkspaceBehavior {
     }
 
     // back to last workspace
-    backto(win, destroyed = false) {
+    backto(win) {
         if (!this._startupComplete)
             return;
-        if (this._isFilesWindow(win)) {
-            delete this._windowidsMaximized[win.get_id()];
-            return;
-        }
 
         // Idea: don't move the coresponding window to an other workspace (it may be not fully active yet)
         // Reorder the workspaces and move all other window
@@ -216,14 +179,11 @@ export class MaximizeWorkspaceBehavior {
         }
 
         // this is not longer maximized
-        const placement = this._windowidsMaximized[win.get_id()];
         delete this._windowidsMaximized[win.get_id()];
-        if (destroyed && placement === 'move')
-            return;
 
 
         const mMonitor = win.get_monitor();
-        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
+        const wList = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
         if (wList.length === 0) {
             const manager = win.get_display().get_workspace_manager();
             const current = manager.get_active_workspace_index();
@@ -236,12 +196,7 @@ export class MaximizeWorkspaceBehavior {
                 // No occupied monitor: do nothing
                 if (lastocupied === -1)
                     return;
-                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
-                if (placement === 'move' || wListlastoccupied.some(w => this._isFilesWindow(w))) {
-                    if (!destroyed)
-                        this._moveWindow(win, lastocupied);
-                    return;
-                }
+                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces() && w.get_monitor() === mMonitor);
                 // switch workspace position to last with windows and move all windows there
                 manager.reorder_workspace(manager.get_workspace_by_index(current), lastocupied);
                 wListlastoccupied.forEach(w => {
@@ -252,15 +207,10 @@ export class MaximizeWorkspaceBehavior {
                 // No occupied monitor: do nothing
                 if (lastocupied === -1)
                     return;
-                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
+                const wListcurrent = win.get_workspace().list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
                 if (wListcurrent.length > 0)
                     return;
-                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w._deskspaceMetadataHelper && !w.is_always_on_all_workspaces());
-                if (placement === 'move' || wListlastoccupied.some(w => this._isFilesWindow(w))) {
-                    if (!destroyed)
-                        this._moveWindow(win, lastocupied);
-                    return;
-                }
+                const wListlastoccupied = manager.get_workspace_by_index(lastocupied).list_windows().filter(w => w !== win && !w.is_always_on_all_workspaces());
                 // switch workspace position to last with windows and move all windows there
                 manager.reorder_workspace(manager.get_workspace_by_index(current), lastocupied);
                 wListlastoccupied.forEach(w => {
@@ -272,17 +222,6 @@ export class MaximizeWorkspaceBehavior {
 
     window_manager_map(act) {
         const win = act.meta_window;
-        const pending = win._deskspaceNewWindowHerePending;
-        if (pending) {
-            const generation = this._windowidsPendingStartup;
-            pending.then(here => {
-                if (!here && this._windowidsPendingStartup === generation && win.get_workspace())
-                    this.window_manager_map(act);
-            });
-            return;
-        }
-        if (win.customJS_ding?._desktopConfigured || this._isFilesWindow(win))
-            return;
         if (win.window_type !== Meta.WindowType.NORMAL)
             return;
         const isMaximized = win.maximized_horizontally && win.maximized_vertically;
@@ -323,14 +262,12 @@ export class MaximizeWorkspaceBehavior {
         if (win.window_type !== Meta.WindowType.NORMAL)
             return;
         // Closing is not a restore: leave surviving windows and workspace order
-        // alone. The desktop controller selects the next occupied workspace.
+        // alone. GNOME handles navigation after the window closes.
         delete this._windowidsMaximized[id];
     }
 
     window_manager_size_change(act, change, rectold) {
         const win = act.meta_window;
-        if (win.customJS_ding?._desktopConfigured || this._isFilesWindow(win))
-            return;
         if (win.window_type !== Meta.WindowType.NORMAL)
             return;
         if (!this._startupComplete)
