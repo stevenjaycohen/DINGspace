@@ -12,6 +12,8 @@ No new desktop to learn. No extra navigation interface. Just three optional chan
 
 Maximize a window or make it fullscreen, and Flowspace can give it a workspace of its own instead of leaving other windows behind it. Restore the window to bring your work back together.
 
+When you close the active maximized window that Flowspace separated, it restores the workspace arrangement and opens Activities Overview, if that option is enabled. Ordinary and background window closes keep their usual behavior.
+
 This works with Files (Nautilus) as well as other applications, and respects GNOME's setting for workspaces on the primary monitor or on all monitors.
 
 ### Move naturally to your next task
