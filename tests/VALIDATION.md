@@ -1,55 +1,5 @@
 # Flowspace validation — 2026-12-03
 
-## Close a separated maximized window — 2026-12-03
-
-Closing the active, fully maximized window that Flowspace previously separated
-now reuses its restore/regroup path, then requests Overview. The request respects
-the Overview option, waits for stage grabs, survives the ordinary window-left
-signal, and is cancelled by navigation or the owning enable cycle ending.
-Ordinary, restored, background and fullscreen-only closes keep their earlier rules.
-GNOME still creates and removes workspaces; Flowspace does not delete the trailing
-workspace or override the dynamic-workspace minimum.
-
-Verified:
-
-- `node --experimental-vm-modules tests/behaviors.test.cjs`: 33/33 passed.
-  Added coverage includes both monitor policies, eligibility, final-window close,
-  Overview ordering/coalescing, stage grabs, navigation, preference changes and
-  disable cleanup. Existing assertions were retained.
-- Native GNOME 51, two virtual monitors, primary-monitor workspaces: 8/8 passed.
-- Native GNOME 51, two virtual monitors, workspaces on all monitors: 8/8 passed.
-  Both runs used the rebuilt ZIP. Real GTK windows were maximized and closed;
-  assertions checked regrouping, Overview selection, surplus-workspace removal,
-  the empty trailing workspace, and the ordinary final-window close. Shell logs
-  contained no JavaScript errors from this change.
-- JavaScript and Python syntax checks and `git diff --check` passed.
-
-The bounded native probe, private session data and reports are retained under
-`/tmp/flowspace-close-ehl25hla/`. Commands run:
-
-```bash
-python3 -B /tmp/flowspace-close-ehl25hla/run.py
-python3 -B /tmp/flowspace-close-ehl25hla/run.py --all-monitors
-```
-
-Reports are `primary-report.json` and `all-report.json` in that directory.
-These were isolated headless sessions, not physical-input, real-monitor or login
-tests. No live extension installation, enabled state or user setting was changed.
-
-Delivery: the tested ZIP was subsequently installed locally, with every installed
-payload file matching the archive and the local schema cache present. Flowspace
-remained Enabled: Yes / State: ACTIVE; enabled states were not changed. Updated
-runtime modules load in the next Shell session. This installation check does not
-claim that the already running session reloaded the code.
-
-Repository cleanup removed the unused nested Flowspace clone, the obsolete local
-prototype branch, five old DING/Deskspace build directories and four stale test
-runtime directories. Before deletion, the clone was clean, its commit matched the
-saved prototype branch, and the directories had no mounts, active UNIX sockets or
-symlinks. The old DING upstream remote was removed and origin now uses the renamed
-Flowspace repository. Private project configuration and the main project history
-were retained. The local working folder was not renamed.
-
 Forked locally from Deskspace commit `7bf3d781`, preserving its Git history.
 The parent Deskspace checkout and installed extension were not modified.
 

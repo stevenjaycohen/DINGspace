@@ -11,14 +11,13 @@ import {WindowAttentionBell} from './windowAttentionBell.js';
 // Overview on empty workspace (installed version 2).
 // https://github.com/fthx/overview-on-empty-workspace
 /**
- * Offer Overview on empty workspaces and after a separated maximized window closes.
- * Wait for workspace animations to release their stage grab, and recheck the
- * destination before showing. disable() removes the idle source and grab listener.
+ * Offer Overview on an empty workspace after any workspace animation releases
+ * its stage grab. Each queued check re-reads the active workspace; disable()
+ * removes both the idle source and the temporary grab listener.
  */
 export class EmptyWorkspaceOverviewBehavior {
     constructor() {
         this._pendingId = 0;
-        this._closeRequest = null;
     }
 
     enable() {
@@ -26,14 +25,7 @@ export class EmptyWorkspaceOverviewBehavior {
         global.workspace_manager.connectObject('active-workspace-changed', () => this._queueOverview(), this);
     }
 
-    /** After regrouping, Overview may open over surviving windows in that workspace. */
-    showAfterClose(isCurrent) {
-        this._queueOverview(isCurrent);
-    }
-
-    _queueOverview(afterClose = null) {
-        if (afterClose)
-            this._closeRequest = {isCurrent: afterClose, workspace: global.workspace_manager.get_active_workspace()};
+    _queueOverview() {
         global.stage.disconnectObject(this);
         if (this._pendingId)
             GLib.source_remove(this._pendingId);
@@ -41,10 +33,7 @@ export class EmptyWorkspaceOverviewBehavior {
         this._pendingId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._pendingId = 0;
             const workspace = global.workspace_manager.get_active_workspace();
-            if (this._closeRequest && (!this._closeRequest.isCurrent() || this._closeRequest.workspace !== workspace))
-                this._closeRequest = null;
-            const show = this._closeRequest || (workspace && workspace.list_windows().length === 0);
-            if (show && !Main.overview.visible) {
+            if (workspace && workspace.list_windows().length === 0 && !Main.overview.visible) {
                 // A workspace animation owns a stage grab. Opening Overview before
                 // it finishes can let Overview's adjustment select the old workspace.
                 if (global.stage.is_grabbed) {
@@ -53,18 +42,14 @@ export class EmptyWorkspaceOverviewBehavior {
                             this._queueOverview();
                     }, this);
                 } else {
-                    this._closeRequest = null;
                     Main.overview.show();
                 }
-            } else {
-                this._closeRequest = null;
             }
             return GLib.SOURCE_REMOVE;
         });
     }
 
     disable() {
-        this._closeRequest = null;
         global.stage.disconnectObject(this);
         global.display.disconnectObject(this);
         global.workspace_manager.disconnectObject(this);
@@ -87,11 +72,7 @@ export class WorkspaceBehaviors {
             {
                 key: 'maximize-windows-to-workspace',
                 uuid: 'MaximizeWindowIntoNewWorkspace@kyleross.com',
-                behavior: new MaximizeWorkspaceBehavior(isCurrent => {
-                    const overview = this._components.find(component => component.key === 'overview-on-empty-workspace');
-                    if (overview.running)
-                        overview.behavior.showAfterClose(isCurrent);
-                }),
+                behavior: new MaximizeWorkspaceBehavior(),
                 running: false,
             },
             {

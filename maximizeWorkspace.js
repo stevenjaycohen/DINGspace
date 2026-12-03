@@ -26,8 +26,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
  * Separate maximized apps and regroup them on restore, respecting monitor mode.
  */
 export class MaximizeWorkspaceBehavior {
-    constructor(onSeparatedClose = () => {}) {
-        this._onSeparatedClose = onSeparatedClose;
+    constructor() {
         this._resetState();
     }
 
@@ -262,16 +261,8 @@ export class MaximizeWorkspaceBehavior {
         delete this._windowidsSizeChange[id];
         if (win.window_type !== Meta.WindowType.NORMAL)
             return;
-        const workspace = win.get_workspace();
-        const maximized = win.maximized_horizontally && win.maximized_vertically;
-        if (maximized && id in this._windowidsMaximized && workspace &&
-            !win.is_always_on_all_workspaces() &&
-            workspace === global.workspace_manager.get_active_workspace()) {
-            const generation = this._windowidsPendingStartup;
-            this.backto(win);
-            // The Overview request must not outlive this enable cycle.
-            this._onSeparatedClose(() => this._windowidsPendingStartup === generation);
-        }
+        // Closing is not a restore: leave surviving windows and workspace order
+        // alone. GNOME handles navigation after the window closes.
         delete this._windowidsMaximized[id];
     }
 
