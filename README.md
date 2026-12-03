@@ -4,7 +4,7 @@
 
 Your desktop is a place to work, not just a background behind your windows. Deskspace gives it **workspace 1**, with your files, folders, and icons arranged where you want them. Switch to other workspaces for your applications, then return to your desktop whenever you like.
 
-Deskspace takes a cue from the Workspace Manager in NeXTSTEP and OPENSTEP: the desktop and file browser should feel like parts of the same place to work. In GNOME, Deskspace brings Desktop and Files together while keeping the workspace navigation you already know.
+Deskspace takes cues from both Finder and the Workspace Manager in NeXTSTEP and OPENSTEP: the desktop and file browser should feel like parts of the same place to work. In GNOME, Deskspace brings Desktop and Files together while keeping the workspace navigation you already know.
 
 ## What Deskspace does
 
@@ -16,6 +16,16 @@ Deskspace takes a cue from the Workspace Manager in NeXTSTEP and OPENSTEP: the d
 - **Works with multiple monitors.** Desktop icons stay associated with your desktop workspace across your displays.
 
 You can also open ordinary application windows on workspace 1. They appear in front of your desktop icons, just as you would expect.
+
+## Flowspace: a simpler Deskspace branch
+
+**Flowspace** is the simpler `flowspace` branch of Deskspace, for smoother workflows with GNOME's regular desktop. It keeps just three optional behaviors:
+
+- Move maximized and fullscreen applications into separate workspaces and regroup them when restored.
+- Show Activities Overview on empty workspaces.
+- Use the system bell for “Window is ready” alerts while keeping the notification available.
+
+Flowspace leaves out Deskspace's desktop icons, dedicated desktop workspace, and Files integration. Each behavior has its own switch. Choose Flowspace if you want these workflow improvements without Deskspace's desktop; enable only one of the two extensions at a time.
 
 ## Install Deskspace
 
@@ -84,15 +94,13 @@ With the workspace option enabled, maximizing or fullscreening an application ca
 
 When you close an application, Deskspace prefers another open application on an occupied workspace rather than taking you to an empty desktop. Closing the final application returns you to Deskspace automatically. Files is the exception: closing a browser window leaves navigation to GNOME instead of making Deskspace switch workspaces.
 
-## The NeXTSTEP and OPENSTEP idea
+## A familiar desktop and file browser
 
-In NeXTSTEP and OPENSTEP, the **Workspace Manager** brought together the desktop, file management, and application navigation. Its **File Viewer** let you browse folders and open documents, while the **Dock** kept Workspace Manager within easy reach. You didn't have to think of your desktop and file browser as unrelated applications; they belonged to the same working environment.
+Finder and NeXT's Workspace Manager are both influences on Deskspace's approach: your desktop and file browser belong together, and returning to either should feel natural.
 
-Deskspace draws on that idea without trying to reproduce NeXT's appearance or replace GNOME. Your desktop is a real, accessible GNOME workspace. GNOME presents the desktop window as part of **Files** in Alt-Tab and Activities Overview, and the Files icon remains in the dock even after you've closed the last browser window. Choose Files to return to Desktop; use **New Window Here** to browse folders where you're working. Other ways of opening Files can place the first browser on the desktop workspace, unless you've turned that option off.
+Your desktop is a real, accessible GNOME workspace. GNOME presents the desktop window as part of **Files** in Alt-Tab and Activities Overview, and the Files icon remains in the dock even after you've closed the last browser window. Choose Files to return to Desktop; use **New Window Here** to browse folders where you're working. Other ways of opening Files can place the first browser on the desktop workspace, unless you've turned that option off.
 
 GNOME still controls workspaces and Activities Overview, and Nautilus remains your file browser. Deskspace simply makes the desktop feel like somewhere you can leave, return to, and work from—not a backdrop you have to uncover.
-
-For a look at the original interface, see the [NeXTSTEP Quick Start guide (1994)](https://bitsavers.trailing-edge.com/pdf/next/NeXTSTEP_Quick_Start_1994.pdf).
 
 ## Make Deskspace your own
 
