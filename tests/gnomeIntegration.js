@@ -76,6 +76,18 @@ export function watchStartup(ExtensionClass) {
     const record = event => events.push({event, microseconds: GLib.get_monotonic_time(),
         startingUp: Main.layoutManager._startingUp, overview: Main.overview.visible});
     connections.push([Main.layoutManager, Main.layoutManager.connect('startup-complete', () => record('startup-complete'))]);
+    if (GLib.getenv('DESKSPACE_TEST_CASE') === 'startup-focus') {
+        const applyView = ExtensionClass.prototype._applyStartupView;
+        ExtensionClass.prototype._applyStartupView = function (window) {
+            if (!Main.layoutManager._startingUp && this.data.startupViewPending &&
+                window?.customJS_ding?._desktopConfigured && window.get_title() === 'Deskspace') {
+                const other = windows().find(candidate => candidate.get_title() === 'Deskspace integration window');
+                check('autostart test window is ready before the startup view is chosen', Boolean(other));
+                other?.activate(global.get_current_time());
+            }
+            return applyView.call(this, window);
+        };
+    }
     const launch = ExtensionClass.prototype._launchDesktopProcess;
     ExtensionClass.prototype._launchDesktopProcess = function (application) {
         record('GTK launch');
@@ -97,6 +109,10 @@ export function watchStartup(ExtensionClass) {
 export async function run() {
     try {
         if (GLib.getenv('DESKSPACE_TEST_CASE').startsWith('startup')) {
+            const startupKeyboard = global.stage.get_context().get_backend().get_default_seat()
+                .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+            if (GLib.getenv('DESKSPACE_TEST_CASE') === 'startup-focus')
+                Gio.Subprocess.new(['gjs', '-m', GLib.getenv('DESKSPACE_TEST_WINDOW_SCRIPT')], Gio.SubprocessFlags.NONE);
             await waitFor(() => desktop() && surfaces().length === Number(GLib.getenv('DESKSPACE_TEST_MONITORS')) &&
                 !Main.layoutManager._startingUp && events.some(event => event.event === 'fade'));
             await waitFor(() => surfaces().every(window => window.get_compositor_private()?.opacity === 255));
@@ -116,6 +132,18 @@ export async function run() {
             check('cold startup retains authenticated Files grouping', extension.data.currentProcess.query_window_belongs_to(desktop()) &&
                 Shell.WindowTracker.get_default().get_window_app(desktop())?.get_id() === 'org.gnome.Nautilus.desktop');
             check('startup completion listener is released', !extension.data.startupPreparedId);
+            if (onDesktop) {
+                events.push({event: 'cold startup focus', title: global.display.focus_window?.get_title() ?? null});
+                check('cold startup gives Desktop keyboard focus', global.display.focus_window === desktop());
+                const keyboard = startupKeyboard;
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Control_L, Clutter.KeyState.PRESSED);
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_n, Clutter.KeyState.PRESSED);
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_n, Clutter.KeyState.RELEASED);
+                keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Control_L, Clutter.KeyState.RELEASED);
+                await delay(1500);
+                check('Ctrl+N opens Files immediately after login without a focus workaround', windows().some(window =>
+                    window.get_gtk_application_id() === 'org.gnome.Nautilus' && !window.skip_taskbar));
+            }
             return;
         }
         const startingExtension = await waitFor(() => {

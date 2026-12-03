@@ -1,5 +1,35 @@
 # Packaging and integration validation — 2026-12-01
 
+## Keyboard focus after login — 2026-12-03
+
+Starting on Deskspace now activates the Desktop window as well as selecting
+workspace 1. Selecting the workspace alone could leave another startup app
+holding keyboard focus, so Ctrl+N never reached Desktop. This happens once;
+later application focus choices and the start-in-Overview preference are unchanged.
+
+Verified:
+
+- The controlled native `startup-focus` case reproduced the missing focus and
+  missed Ctrl+N before the fix, then passed 11/11 checks after it. Reports:
+  `/tmp/deskspace-login-focus-baseline.json` and
+  `/tmp/deskspace-login-focus-fixed.json`. It gives a test autostart window focus
+  before the startup view is selected and sends Ctrl+N without first activating
+  Desktop. The virtual keyboard is created before Desktop maps.
+- Ordinary headless startup already passed 10/10 checks before the fix with that
+  keyboard setup; it did not reproduce the user's physical login conditions.
+  An earlier failure with a late-created virtual keyboard was not treated as
+  evidence of an application defect.
+- Native `startup-overview` passed 8/8 checks after the fix:
+  `/tmp/deskspace-login-overview-fixed.json`.
+- 159/159 JavaScript model tests and 17/17 Python packaging tests passed.
+  Syntax checks passed for 45 JavaScript and 6 Python files; `git diff --check`
+  passed. The unified ZIP was rebuilt and used by the native tests.
+
+These were private GNOME 51 sessions, not a live login test. Still check Ctrl+N
+immediately after a normal logout/login, before opening another application.
+The runner preserved mounted test runtime `.dsr-wcemuct2/`; it was not removed
+or unmounted. The existing `.dsr-b6gx4ow2/` was left untouched.
+
 ## New Window Here — 2026-12-02
 
 The Files dock menu now says **New Window Here**. It opens a normal Home browser,

@@ -1476,6 +1476,12 @@ async function startupFixture(on) {
     let activations = 0;
     f.workspaces[0].activate = () => { activations++; f.manager.active = f.workspaces[0]; };
     f.Main.overview.hide = () => { f.Main.overview.visible = false; };
+    f.Main.activateWindow = (window, _time, workspaceIndex) => {
+        activations++;
+        f.manager.active = f.workspaces[workspaceIndex];
+        f.display.focus_window = window;
+        f.Main.overview.hide();
+    };
     const {default: Extension, waitForDesktopIdentity} = await f.load('extension.js', {
         'gi://GLib': {default: f.GLib},
         'gi://Gio': {default: {Cancellable}},
@@ -1577,8 +1583,22 @@ test('Start on Deskspace activates workspace 1 and leaves Overview once after De
     f.extension._applyStartupView(desktop);
     assert.equal(f.activations(), 1);
     assert.equal(f.Main.overview.visible, false);
+    assert.equal(f.display.focus_window, desktop);
     f.extension._applyStartupView(desktop);
     assert.equal(f.activations(), 1, 'relaunch and later maps do not reset the user view');
+});
+
+test('Start on Deskspace transfers keyboard focus from another startup application', async () => {
+    const f = await startupFixture(true);
+    const other = new f.Window('Autostart app', false, false);
+    f.display.focus_window = other;
+    const desktop = f.add(new f.Window());
+    f.extension._applyStartupView(desktop);
+    assert.equal(f.display.focus_window, desktop);
+    assert.equal(f.activations(), 1);
+    f.display.focus_window = other;
+    f.extension._applyStartupView(desktop);
+    assert.equal(f.display.focus_window, other, 'later focus choices are left alone');
 });
 
 test('Start on Deskspace off opens Overview without moving applications or workspaces', async () => {

@@ -316,8 +316,9 @@ export default class Deskspace extends Extension {
             return;
         this.data.startupViewPending = false;
         if (this.data.settings.get_boolean('start-on-desktop')) {
-            global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());
-            Main.overview.hide();
+            // Choosing the workspace alone can leave keyboard focus with an
+            // autostart window or Shell, so desktop shortcuts never receive it.
+            Main.activateWindow(window, undefined, 0);
         } else {
             Main.overview.show();
         }
