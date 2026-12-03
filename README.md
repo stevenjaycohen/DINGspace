@@ -1,72 +1,76 @@
 # Flowspace
 
-**small changes||smoother workflows**
+**Less friction. More flow. Still GNOME.**
 
-Make room for the window you're working in. Choose your next task when a workspace is empty. Hear when another window needs attention.
+GNOME already gives you windows, workspaces, Activities Overview, and notifications. Flowspace keeps that familiar desktop and makes three small adjustments to help you stay with what you're doing, move naturally to what comes next, and notice when something needs your attention.
 
-Flowspace brings these three small changes to GNOME, with a switch for each so you can use the ones that suit you.
+No new desktop to learn. No extra navigation interface. Just three optional changes to the GNOME workflow you already use.
 
-## Give your windows room
+## Three ways to keep your flow
 
-Maximize a window or make it fullscreen, and Flowspace can separate it from other windows into a workspace of its own. Restore it to bring it back together with your other work.
+### Make room to focus
 
-Files follows the same rules as your other applications. Placement respects GNOME's setting for workspaces on the primary monitor or across all monitors.
+Maximize a window or make it fullscreen, and Flowspace can give it a workspace of its own instead of leaving other windows behind it. Restore the window to bring your work back together.
 
-## Choose what comes next
+This works with Files (Nautilus) as well as other applications, and respects GNOME's setting for workspaces on the primary monitor or on all monitors.
 
-When you switch to an empty workspace, or its last window leaves, Flowspace opens Activities Overview. Pick another open application or start something new—the choice is yours.
+### Move naturally to your next task
 
-## Hear when a window is ready
+When you arrive at an empty workspace, or the last window leaves one, Flowspace opens **Activities Overview**. You can choose another window or launch something new instead of stopping at an empty workspace.
 
-Flowspace can play the system bell instead of showing a “Window is ready” banner. The notification stays in GNOME's notification list, ready for you to select when you want to return to that window.
+Flowspace doesn't choose your next task for you; it brings up GNOME's own way of choosing.
 
-If the system bell or the application's notification sounds are disabled, the normal banner is used instead.
+### Know when a window needs you—without losing your place
 
-## Install
+A **“Window is ready”** banner can pull your eyes away from what you're doing. Flowspace can use the **system bell** instead: you hear that something needs attention, but no banner interrupts your view.
 
-Flowspace is for **GNOME Shell 51**. It isn't listed on GNOME Extensions yet; install it using the ZIP below.
+The notification stays in GNOME's notification list, so you can return to it when you're ready. If the system bell or the application's notification sounds are disabled, the normal banner remains.
 
-1. **[Download Flowspace](https://github.com/stevenjaycohen/flowspace/raw/refs/heads/master/flowspace%40stevenjaycohen.com.zip)** and save it to your **Downloads** folder.
+## Install Flowspace
+
+Flowspace currently supports **GNOME Shell 51**. It isn't listed on GNOME Extensions yet, but the ready-made ZIP can be installed directly.
+
+1. **[Download Flowspace](https://github.com/stevenjaycohen/flowspace/raw/refs/heads/master/flowspace%40stevenjaycohen.com.zip)** and save the ZIP in your **Downloads** folder.
 2. Open a terminal and run:
 
    ```bash
    gnome-extensions install --force "$HOME/Downloads/flowspace@stevenjaycohen.com.zip"
    ```
 
-3. Log out and back in, then open the **Extensions** app and enable **Flowspace**.
+3. **Log out and back in**, then open the **Extensions** app and enable **Flowspace**.
 
-The ZIP is ready to install. You don't need to build it or install the extensions credited below.
+That's it. There's nothing to compile, and you don't need to install the individual extensions credited below.
 
-To update, download the latest ZIP and run the same command, then log out and back in. You can leave Flowspace enabled while installing an update.
+**Updating:** Download the current ZIP and run the same command, then log out and back in to load the new version. Flowspace can stay enabled while you install the update.
 
 ## Make it yours
 
-![Flowspace preferences showing the three independent workflow switches](docs/preferences.png)
+![Flowspace preferences with three independent switches](docs/preferences.png)
 
-Open **Flowspace's preferences** in the Extensions app. All three options start enabled, and you can turn each one off independently:
+Open **Flowspace's preferences** in the Extensions app. All three options are enabled by default and can be switched off independently.
 
-| Setting | What it changes |
+| Setting | Effect |
 | --- | --- |
-| Move maximized and fullscreen windows to workspaces | Give windows room when maximized, then regroup them when restored. |
-| Show Overview on empty workspaces | Let you choose your next task when a workspace is empty. |
-| Use system bell for “Window is ready” alerts | Sound the bell while keeping the notification available. |
+| **Move maximized and fullscreen windows to workspaces** | Separate a window when you maximize it; regroup it when you restore it. |
+| **Show Overview on empty workspaces** | Show GNOME's Activities Overview when a workspace becomes empty. |
+| **Use system bell for “Window is ready” alerts** | Hear the attention cue instead of seeing a banner, while keeping the notification. |
 
-If one of the corresponding standalone extensions below is enabled, Flowspace lets it handle that behavior.
+Flowspace also avoids doubling up: if a corresponding standalone extension is active, it lets that extension handle the same behavior.
 
-**Coming from Deskspace?** Turn Deskspace off before enabling Flowspace, since their workspace behaviors overlap. Flowspace uses its own preferences and leaves your Desktop files and saved Deskspace settings alone.
+**Coming from Deskspace?** Disable Deskspace before enabling Flowspace, because their workspace behaviors overlap. Flowspace doesn't manage desktop icons or reserve a desktop workspace; it leaves your Desktop files and existing Deskspace preferences alone.
 
 ## Credits
 
-Flowspace brings together ideas from three GNOME extensions:
+Flowspace combines ideas from three GNOME extensions:
 
-- **[Maximize Window Into New Workspace](https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace)** by **Kyle Ross (kyledross)**. Its window-placement code is adapted here with the original GPL-2.0-or-later notice preserved.
-- **[Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace)** by **fthx**. Flowspace independently implements its empty-workspace workflow.
-- **Window Is Ready – Notification Remover** by **nunofarruca**. Flowspace independently implements the attention-alert workflow, keeping GNOME's notification available.
+- **[Maximize Window Into New Workspace](https://github.com/kyledross/gnome-shell-extension-maximize-to-empty-workspace)** by **Kyle Ross (kyledross)**. Flowspace adapts its window-placement code and preserves the original GPL-2.0-or-later notice.
+- **[Overview on empty workspace](https://github.com/fthx/overview-on-empty-workspace)** by **fthx**. Flowspace independently implements this behavior.
+- **Window Is Ready – Notification Remover** by **nunofarruca**. Flowspace independently implements the attention cue while preserving GNOME's notification.
 
-The project began as Deskspace, whose desktop foundation came from **Desktop Icons NG (DING)** by **Sergio Costas**, building on earlier work by **Carlos Soriano**. That history is preserved in Git.
+The project began as Deskspace, which used **Desktop Icons NG (DING)** by **Sergio Costas**, building on earlier work by **Carlos Soriano**. That history remains in Git; Flowspace has no DING runtime dependency.
 
 ## Contributing and license
 
-For source builds, testing, and development, see [CONTRIBUTING.md](CONTRIBUTING.md). Recorded checks and remaining manual tests are in [tests/VALIDATION.md](tests/VALIDATION.md).
+For building from source and development details, see [CONTRIBUTING.md](CONTRIBUTING.md). Test results and remaining native GNOME checks are documented in [tests/VALIDATION.md](tests/VALIDATION.md).
 
 Flowspace is distributed under **GPL-3.0-only**. The adapted maximize module retains its **GPL-2.0-or-later** notice. See [COPYING](COPYING) and the source notices.
