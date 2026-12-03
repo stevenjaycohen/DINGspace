@@ -1,8 +1,84 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import GLib from 'gi://GLib';
+import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const DESKTOP_APP_ID = 'com.stevenjaycohen.deskspace.desktop';
+
+/**
+ * Keep Desktop as the Files dock entry's normal activation target. Shell's
+ * native activation can choose the sticky, inhibited metadata helper instead.
+ * This GNOME 51 adapter watches native dash delegates and releases every hook
+ * on disable; window grouping and the icon's New Window actions stay native.
+ */
+export class FilesDockActivation {
+    constructor() {
+        this._icons = new Map();
+    }
+
+    enable() {
+        this._box = Main.overview.dash?._box;
+        if (!this._box) {
+            console.warn('Deskspace: native dash unavailable; Files desktop activation hook skipped');
+            return;
+        }
+        this._box.connectObject(
+            'child-added', () => this._sync(),
+            'child-removed', () => this._sync(),
+            'destroy', () => {
+                this._box = null;
+                this._sync();
+            }, this);
+        Main.overview.connectObject('showing', () => this._sync(), this);
+        this._sync();
+    }
+
+    _sync() {
+        const icons = new Set((this._box?.get_children() ?? [])
+            .map(item => item.child?._delegate)
+            .filter(icon => icon?.app?.get_id() === 'org.gnome.Nautilus.desktop'));
+        for (const icon of this._icons.keys()) {
+            if (!icons.has(icon))
+                this._forget(icon);
+        }
+        for (const icon of icons) {
+            if (this._icons.has(icon))
+                continue;
+            // Run after AppIcon's default handler, which may select the helper.
+            const id = icon.connect_after('clicked', (_icon, button) => {
+                const event = Clutter.get_current_event();
+                if ((button && button !== Clutter.BUTTON_PRIMARY) ||
+                    ((event?.get_state() ?? 0) & Clutter.ModifierType.CONTROL_MASK))
+                    return;
+                const desktop = icon.app.get_windows().find(window =>
+                    window.customJS_ding?._desktopConfigured && window.get_title() === 'Deskspace');
+                if (desktop) {
+                    Main.activateWindow(desktop, undefined, 0);
+                    Main.overview.hide();
+                }
+            });
+            this._icons.set(icon, id);
+            icon.connectObject('destroy', () => this._forget(icon), this);
+        }
+    }
+
+    _forget(icon) {
+        const id = this._icons.get(icon);
+        if (id === undefined)
+            return;
+        this._icons.delete(icon);
+        icon.disconnect(id);
+        icon.disconnectObject(this);
+    }
+
+    disable() {
+        Main.overview.disconnectObject(this);
+        this._box?.disconnectObject(this);
+        for (const icon of this._icons.keys())
+            this._forget(icon);
+        this._box = null;
+    }
+}
 
 /**
  * Hide Deskspace's dash item without changing the identity used by Alt-Tab.

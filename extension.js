@@ -33,6 +33,7 @@ import * as VisibleArea from './visibleArea.js';
 import {WorkspaceBehaviors} from './workspaceBehaviors.js';
 import {OverviewStyle} from './overviewStyle.js';
 import {FilesMetadataWindow} from './filesMetadataWindow.js';
+import {FilesDockActivation} from './desktopDock.js';
 import {findDesktopApplication, registerDesktopApplication} from './desktopApplication.js';
 import {BACKEND_APPLICATION_ID, BACKEND_INCOMPATIBLE_EXIT_STATUS} from './backendProtocol.js';
 
@@ -127,6 +128,8 @@ export default class Deskspace extends Extension {
     }
 
     disable() {
+        this.data.filesDockActivation?.disable();
+        this.data.filesDockActivation = null;
         this.data.filesMetadataWindow?.disable();
         this.data.filesMetadataWindow = null;
         if (this.data.overviewStyle) {
@@ -216,6 +219,8 @@ export default class Deskspace extends Extension {
         this.data.overviewStyle.enable();
         this.data.workspaceBehaviors = new WorkspaceBehaviors(this.data.settings, () => this.data.startupViewPending);
         this.data.workspaceBehaviors.enable();
+        this.data.filesDockActivation = new FilesDockActivation();
+        this.data.filesDockActivation.enable();
         global.window_manager.connectObject('map', (_manager, actor) => this._applyStartupView(actor.meta_window), this);
         global.workspace_manager.connectObject(
             'active-workspace-changed', () => this.updateDesktopWorkspaceState(),

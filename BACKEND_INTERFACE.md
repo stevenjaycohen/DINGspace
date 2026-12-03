@@ -65,6 +65,15 @@ process's bus identity. This presentation identity never establishes window owne
 the authenticated Wayland subprocess remains authoritative. Browser detection excludes
 owned desktop surfaces, and Files remains visible in the dock.
 
+A normal click on Files in the native dash explicitly focuses the authenticated
+primary Desktop window on workspace 1, including when browser windows are open.
+`FilesDockActivation` runs after the icon's default click handler: Shell's generic
+app activation can otherwise select the sticky, inhibited metadata helper on the
+current workspace. Ctrl-click, middle-click, and New Window keep their native
+behavior. The adapter watches GNOME 51's dash delegates, disconnecting its hooks
+when an icon is removed or the extension is disabled. Other application icons
+receive no hooks.
+
 The bundled `com.stevenjaycohen.deskspace.desktop` remains the backend's descriptor.
 Before launching, the extension copies it exclusively into the
 user's XDG applications directory. It never overwrites an existing descriptor, including

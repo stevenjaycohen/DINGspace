@@ -1,5 +1,44 @@
 # Packaging and integration validation — 2026-12-01
 
+## Files dock focuses Desktop — 2026-12-02
+
+Reproduced the reported Overview click failure from another occupied workspace:
+Shell's Files window list put the hidden sticky metadata helper ahead of Desktop,
+so a normal app activation left the current app focused. Selecting Deskspace from
+the window menu already used direct window activation and worked.
+
+Normal Files dash clicks now directly focus the authenticated primary Desktop on
+workspace 1, even with browser windows open. The hook is specific to Files; other
+apps, modified clicks and New Window retain native behavior. Signal hooks are
+removed on icon replacement, destruction and extension disable. README describes
+the user-facing click behavior; implementation details are in BACKEND_INTERFACE.md.
+
+Verification:
+
+- 150/150 JavaScript model tests passed, including open browsers, Ctrl/middle-click
+  pass-through, other apps, absent Desktop, icon replacement and cleanup.
+- 17/17 Python packaging tests, syntax checks for 45 JavaScript and six Python
+  files, the rebuilt ZIP's runtime-source checks, and `git diff --check` passed.
+- The native `files-identity` probe passed 23/23 assertions in
+  `/tmp/deskspace-files-dock-verified.json`. It checks Files dock clicks from another
+  occupied workspace with and without browsers, another app's dock activation,
+  middle-click New Window, Files grouping, ordinary Quit/reopen and disable.
+- The original native reproduction failed its new dock-focus assertion in
+  `/tmp/deskspace-files-dock-baseline.json`; it passed after the fix.
+- The additional pointer-driven other-app check initially sent no click to the
+  icon. The harness now primes the virtual pointer and retries only if its first
+  press emitted no click. The focus assertion was retained. The disposable test
+  app also has its own descriptor in the private XDG applications directory.
+- One preliminary run preserved `.dsr-b6gx4ow2/` because a document-portal mount
+  remained. It was not traversed or manually unmounted. The final native run
+  exited successfully. This is headless input simulation, not a physical-mouse
+  or live-session check.
+
+After validation, `./local_install.sh` installed the dock fix locally without
+disabling Deskspace. Installed code and bundled documentation matched the checkout;
+Enabled: Yes / State: ACTIVE was preserved. The next Shell session loads the
+updated JavaScript; no live reload was forced.
+
 ## Folder-like dragging and the Files metadata helper
 
 Deskspace now opens a hidden Nautilus window on Desktop before starting its GTK

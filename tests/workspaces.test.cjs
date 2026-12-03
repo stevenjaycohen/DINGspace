@@ -107,6 +107,8 @@ async function fixture(activeIndex = 1, logConsole = console) {
                         ? {FilesMetadataWindow: class {enable() { return Promise.resolve(); } disable() {}}}
                     : specifier === './desktopApplication.js'
                         ? {findDesktopApplication: async () => ({argv: ['desktop']}), registerDesktopApplication: async () => {}} : {default: {}});
+            if (specifier === './desktopDock.js')
+                exports.FilesDockActivation ??= class { enable() {} disable() {} };
             return new vm.SyntheticModule(Object.keys(exports), function () {
                 for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
             }, {context});
@@ -1796,6 +1798,91 @@ test('desktop fade forgets destroyed surfaces without touching their transitions
     actor.emit('destroy');
     assert.equal(f.fade._actors.size, 0);
     f.fade.disable();
+});
+
+async function filesDockFixture() {
+    const f = await fixture(1);
+    let modifiers = 0;
+    const desktop = new f.Window('Deskspace');
+    desktop.workspace = f.workspaces[0];
+    desktop.customJS_ding = {_desktopConfigured: true};
+    const helper = new f.Window('Desktop', false, false);
+    helper._deskspaceMetadataHelper = true;
+    helper.skip_taskbar = true;
+    const browser = new f.Window('Documents', false, false);
+    const fileWindows = [helper, browser, desktop];
+    class Icon extends Signals {
+        connect_after(name, fn) { return this.connect(name, fn); }
+    }
+    const nativeClicks = [];
+    const makeIcon = id => {
+        const icon = Object.assign(new Icon(), {app: {get_id: () => id, get_windows: () => fileWindows}});
+        icon.connect('clicked', (_icon, button) => nativeClicks.push({id, button}));
+        return icon;
+    };
+    const files = makeIcon('org.gnome.Nautilus.desktop');
+    const other = makeIcon('org.gnome.Terminal.desktop');
+    const box = Object.assign(new Signals(), {children: [files, other], get_children() {
+        return this.children.map(icon => ({child: {_delegate: icon}}));
+    }});
+    f.Main.overview.dash = {_box: box};
+    const {FilesDockActivation} = await f.load('desktopDock.js', {
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'gi://Clutter': {default: {BUTTON_PRIMARY: 1, ModifierType: {CONTROL_MASK: 4},
+            get_current_event: () => ({get_state: () => modifiers})}},
+    });
+    const dock = new FilesDockActivation();
+    return {...f, dock, box, files, other, desktop, fileWindows, nativeClicks, makeIcon,
+        setModifiers(value) { modifiers = value; }};
+}
+
+test('Files dock focuses authenticated Desktop on workspace 1 even with browser windows open', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    f.Main.overview.visible = true;
+    f.files.emit('clicked', 1);
+    assert.equal(f.nativeClicks.length, 1);
+    assert.equal(f.manager.active, f.workspaces[0]);
+    assert.equal(f.display.focus_window, f.desktop);
+    assert.equal(f.Main.overview.visible, false);
+    f.dock.disable();
+});
+
+test('Files activation hook preserves modified clicks, other apps, and a missing desktop', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    f.files.emit('clicked', 2);
+    f.setModifiers(4);
+    f.files.emit('clicked', 1);
+    f.setModifiers(0);
+    f.other.emit('clicked', 1);
+    f.fileWindows.splice(f.fileWindows.indexOf(f.desktop), 1);
+    f.files.emit('clicked', 1);
+    assert.equal(f.nativeClicks.length, 4);
+    assert.equal(f.manager.active, f.workspaces[1]);
+    assert.equal(f.display.focus_window, undefined);
+    assert.equal(f.other.signals.size, 1, 'other apps receive no activation hook');
+    f.dock.disable();
+});
+
+test('Files dock removes hooks from replaced icons and restores native-only activation on disable', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    f.Main.overview.emit('showing');
+    assert.equal(f.files.signals.size, 3, 'one native handler, one after-hook and one destroy handler');
+    f.box.children.shift();
+    f.box.emit('child-removed');
+    assert.equal(f.files.signals.size, 1);
+    const replacement = f.makeIcon('org.gnome.Nautilus.desktop');
+    f.box.children.push(replacement);
+    f.box.emit('child-added');
+    assert.equal(replacement.signals.size, 3);
+    replacement.emit('destroy');
+    assert.equal(replacement.signals.size, 1);
+    f.dock.disable();
+    assert.equal(f.dock._icons.size, 0);
+    assert.equal(f.box.signals.size, 0);
+    assert.equal(f.Main.overview.signals.size, 0);
 });
 
 async function dockFixture() {

@@ -391,11 +391,70 @@ export async function run() {
             check('Files maximize keeps the browser on Desktop', browser.get_workspace() === first);
             browser.unmaximize();
             await delay(500);
+            Gio.Subprocess.new(['gjs', '-m', GLib.getenv('DESKSPACE_TEST_WINDOW_SCRIPT')], Gio.SubprocessFlags.NONE);
+            const other = await waitFor(() => windows().find(candidate => candidate.get_title() === 'Deskspace integration window'));
+            other.change_workspace(global.workspace_manager.get_workspace_by_index(1));
+            Main.activateWindow(other);
+            other.maximize();
+            await delay(700);
             Main.overview.show();
             await delay(500);
             const dockItems = Main.overview.dash._box.get_children().filter(item =>
                 item.child?._delegate?.app?.get_id() === 'org.gnome.Nautilus.desktop');
             check('Files stays visible in the dock with a browser', dockItems.some(item => item.visible));
+            dockItems[0].child._delegate.emit('clicked', Clutter.BUTTON_PRIMARY);
+            await delay(800);
+            check('Files dock focuses Desktop on workspace 1 with a browser still open',
+                global.workspace_manager.get_active_workspace() === first && global.display.focus_window === window &&
+                !Main.overview.visible && windows().includes(browser));
+            Main.overview.show();
+            await delay(500);
+            const otherApp = Shell.WindowTracker.get_default().get_window_app(other);
+            const otherIcon = Main.overview.dash._box.get_children().find(item =>
+                item.child?._delegate?.app?.get_id() === otherApp.get_id())?.child._delegate;
+            let otherClicked = false;
+            const otherClickId = otherIcon.connect('clicked', () => { otherClicked = true; });
+            const pointer = global.stage.get_context().get_backend().get_default_seat()
+                .create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+            const [iconX, iconY] = otherIcon.get_transformed_position();
+            const [iconWidth, iconHeight] = otherIcon.get_transformed_size();
+            pointer.notify_absolute_motion(GLib.get_monotonic_time(), iconX + iconWidth / 2, iconY + iconHeight / 2);
+            await delay(150);
+            pointer.notify_absolute_motion(GLib.get_monotonic_time(), iconX + iconWidth / 2, iconY + iconHeight / 2);
+            await delay(150);
+            pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+            await delay(100);
+            pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+            await delay(800);
+            if (!otherClicked) {
+                // A new virtual pointer's first press can dismiss Overview
+                // without reaching the icon. Only retry when no click fired.
+                events.push({event: 'priming pointer did not reach the other app icon'});
+                Main.overview.show();
+                await delay(600);
+                const [x, y] = otherIcon.get_transformed_position();
+                const [width, height] = otherIcon.get_transformed_size();
+                pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
+                await delay(150);
+                pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+                await delay(100);
+                pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+                await delay(800);
+            }
+            otherIcon.disconnect(otherClickId);
+            events.push({...state('other app dock clicked'), appId: otherApp.get_id(), focusTitle: global.display.focus_window?.get_title(),
+                targetWorkspace: other.get_workspace()?.index(), clickReceived: otherClicked, pointer: global.get_pointer().slice(0, 2)});
+            check('another app dock click still focuses its own window and workspace',
+                global.display.focus_window === other && global.workspace_manager.get_active_workspace() === other.get_workspace() &&
+                !Main.overview.visible);
+            Main.overview.show();
+            await delay(500);
+            dockItems[0].child._delegate.emit('clicked', Clutter.BUTTON_MIDDLE);
+            const extraBrowser = await waitFor(() => windows().find(candidate =>
+                candidate.get_gtk_application_id() === 'org.gnome.Nautilus' && !candidate.skip_taskbar && candidate !== browser));
+            check('Files dock middle-click still opens another browser window', windows().includes(extraBrowser));
+            extraBrowser.delete(global.get_current_time());
+            await waitFor(() => !windows().includes(extraBrowser));
             Main.overview.hide();
             browser.delete(global.get_current_time());
             await delay(700);
@@ -405,6 +464,21 @@ export async function run() {
             await delay(500);
             check('Files stays visible in the dock with Desktop alone', Main.overview.dash._box.get_children().some(item =>
                 item.visible && item.child?._delegate?.app?.get_id() === 'org.gnome.Nautilus.desktop'));
+            Main.overview.hide();
+            Main.activateWindow(other);
+            await delay(700);
+            Main.overview.show();
+            await delay(600);
+            const filesIcon = Main.overview.dash._box.get_children().find(item =>
+                item.child?._delegate?.app?.get_id() === 'org.gnome.Nautilus.desktop')?.child._delegate;
+            filesIcon.emit('clicked', Clutter.BUTTON_PRIMARY);
+            await delay(800);
+            events.push({...state('Files dock clicked from another occupied workspace'), focusTitle: global.display.focus_window?.get_title(),
+                filesWindows: app.get_windows().map(candidate => ({title: candidate.get_title(), skip: candidate.skip_taskbar,
+                    helper: Boolean(candidate._deskspaceMetadataHelper), workspace: candidate.get_workspace()?.index()}))});
+            check('Files dock click in Overview returns to Desktop from another occupied workspace',
+                global.workspace_manager.get_active_workspace() === first && !Main.overview.visible && global.display.focus_window === window);
+            other.delete(global.get_current_time());
             Main.overview.hide();
             app.activate();
             await delay(500);

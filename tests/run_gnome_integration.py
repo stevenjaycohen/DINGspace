@@ -131,6 +131,13 @@ app.connect('activate', () => {
 });
 app.run([]);
 ''')
+        if case == 'files-identity':
+            applications = prefix / 'share/applications'
+            applications.mkdir(parents=True, exist_ok=True)
+            (applications / 'com.stevenjaycohen.deskspace.IntegrationTest.desktop').write_text(
+                '[Desktop Entry]\nType=Application\nName=Deskspace integration test\n'
+                f'Exec=gjs -m "{test_script}"\n'
+                'StartupWMClass=com.stevenjaycohen.deskspace.IntegrationTest\nNoDisplay=true\n')
         env = dict(os.environ, GSETTINGS_BACKEND='keyfile', XDG_CONFIG_HOME=str(config),
                    XDG_DATA_HOME=str(prefix / 'share'), XDG_DATA_DIRS=f'{prefix}/share:/usr/local/share:/usr/share',
                    XDG_CACHE_HOME=str(workspace / 'cache'), XDG_STATE_HOME=str(workspace / 'state'),
