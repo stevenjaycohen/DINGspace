@@ -43,6 +43,8 @@ export class MaximizeWorkspaceBehavior {
     }
 
     _isFilesWindow(win) {
+        if (win._deskspaceNewWindowHerePending)
+            return true;
         return !win.customJS_ding?._desktopConfigured &&
             (this._desktopSettings?.get_boolean('keep-files-on-workspace') ?? true) &&
             (win.get_gtk_application_id?.() === 'org.gnome.Nautilus' ||
@@ -270,6 +272,15 @@ export class MaximizeWorkspaceBehavior {
 
     window_manager_map(act) {
         const win = act.meta_window;
+        const pending = win._deskspaceNewWindowHerePending;
+        if (pending) {
+            const generation = this._windowidsPendingStartup;
+            pending.then(here => {
+                if (!here && this._windowidsPendingStartup === generation && win.get_workspace())
+                    this.window_manager_map(act);
+            });
+            return;
+        }
         if (win.customJS_ding?._desktopConfigured || this._isFilesWindow(win))
             return;
         if (win.window_type !== Meta.WindowType.NORMAL)

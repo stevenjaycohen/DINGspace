@@ -218,9 +218,9 @@ export default class Deskspace extends Extension {
             this.data.settings?.get_boolean('desktop-fade-in'));
         this.data.overviewStyle.enable();
         this.data.workspaceBehaviors = new WorkspaceBehaviors(this.data.settings, () => this.data.startupViewPending);
-        this.data.workspaceBehaviors.enable();
         this.data.filesDockActivation = new FilesDockActivation();
         this.data.filesDockActivation.enable();
+        this.data.workspaceBehaviors.enable();
         global.window_manager.connectObject('map', (_manager, actor) => this._applyStartupView(actor.meta_window), this);
         global.workspace_manager.connectObject(
             'active-workspace-changed', () => this.updateDesktopWorkspaceState(),

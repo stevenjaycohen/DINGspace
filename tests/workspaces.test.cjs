@@ -661,6 +661,44 @@ async function behaviorsFixture(activeIndex = 0, primaryOnly = true) {
     return {...f, ...behaviors, MaximizeWorkspaceBehavior, settings};
 }
 
+test('first-browser policy honors Here decisions and cancels deferred placement on disable', async () => {
+    for (const mode of ['here', 'ordinary', 'disabled']) {
+        const f = await behaviorsFixture(2);
+        const behavior = new f.FilesWorkspaceBehavior();
+        behavior.enable();
+        const browser = new f.Window('Home', false, false);
+        browser.get_gtk_application_id = () => 'org.gnome.Nautilus';
+        let finish;
+        browser._deskspaceNewWindowHerePending = new Promise(resolve => { finish = resolve; });
+        f.windowManager.emit('map', {meta_window: browser});
+        assert.equal(browser.workspace, f.workspaces[2]);
+        if (mode === 'disabled') behavior.disable();
+        finish(mode === 'here');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(browser.workspace, f.workspaces[mode === 'ordinary' ? 0 : 2]);
+        if (mode !== 'disabled') behavior.disable();
+    }
+});
+
+test('unrelated maximized windows resume their map policy after a Here decision', async () => {
+    for (const mode of ['here', 'ordinary', 'disabled']) {
+        const f = await behaviorsFixture(1);
+        const behavior = new f.MaximizeWorkspaceBehavior(f.settings);
+        f.settings.values['keep-files-on-workspace'] = false;
+        const window = new f.Window('Home', false, false);
+        window.get_gtk_application_id = () => 'org.gnome.Nautilus';
+        window.maximized = 3;
+        let finish;
+        window._deskspaceNewWindowHerePending = new Promise(resolve => { finish = resolve; });
+        behavior.window_manager_map({meta_window: window});
+        if (mode === 'disabled') behavior._resetState();
+        delete window._deskspaceNewWindowHerePending;
+        finish(mode === 'here');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(Boolean(behavior._windowidsPendingStartup[window.get_id()]), mode === 'ordinary');
+    }
+});
+
 test('a Files-grouped desktop does not count as an existing browser', async () => {
     const f = await behaviorsFixture(2);
     const desktop = f.add(new f.Window());
@@ -1815,6 +1853,21 @@ async function filesDockFixture() {
         connect_after(name, fn) { return this.connect(name, fn); }
     }
     const nativeClicks = [];
+    let openWindow = async () => { throw new Error('No window supplied'); };
+    const notifications = [];
+    f.Main.notifyError = (...args) => notifications.push(args);
+    class InjectionManager {
+        constructor() { this.saved = new Map(); }
+        overrideMethod(object, method, create) {
+            this.saved.set(object, {method, original: object[method]});
+            object[method] = create(object[method]);
+        }
+        restoreMethod(object, method) {
+            const saved = this.saved.get(object);
+            if (saved) { object[method] = saved.original; this.saved.delete(object); }
+        }
+        clear() { for (const [object, saved] of this.saved) this.restoreMethod(object, saved.method); }
+    }
     const makeIcon = id => {
         const icon = Object.assign(new Icon(), {app: {get_id: () => id, get_windows: () => fileWindows}});
         icon.connect('clicked', (_icon, button) => nativeClicks.push({id, button}));
@@ -1828,13 +1881,145 @@ async function filesDockFixture() {
     f.Main.overview.dash = {_box: box};
     const {FilesDockActivation} = await f.load('desktopDock.js', {
         'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/extensions/extension.js': {InjectionManager},
+        'gi://GLib': {default: {...f.GLib, get_home_dir: () => '/private-home'}},
+        'gi://Gio': {default: {Cancellable, File: {new_for_path: path => ({get_uri: () => `file://${path}`})}}},
+        './filesMetadataWindow.js': {openFilesWindow: (...args) => openWindow(...args)},
         'gi://Clutter': {default: {BUTTON_PRIMARY: 1, ModifierType: {CONTROL_MASK: 4},
             get_current_event: () => ({get_state: () => modifiers})}},
     });
     const dock = new FilesDockActivation();
     return {...f, dock, box, files, other, desktop, fileWindows, nativeClicks, makeIcon,
-        setModifiers(value) { modifiers = value; }};
+        setModifiers(value) { modifiers = value; }, notifications,
+        setOpenWindow(callback) { openWindow = callback; }};
 }
+
+function filesMenu(f, action = true) {
+    let native = 0;
+    const item = Object.assign(new Signals(), {label: {text: 'New Window'}, activate() { native++; }});
+    f.files.app.app_info = {list_actions: () => action ? ['new-window'] : []};
+    f.files._menu = {_actionSection: {_getMenuItems: () => [item]}, _newWindowItem: item,
+        _animateLaunch() {}, close() { this.closed = true; }};
+    return {item, original: item.activate, native: () => native};
+}
+
+test('New Window Here captures the selected workspace and unmaximizes only its new browser', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    const menu = filesMenu(f);
+    let created;
+    f.setOpenWindow(async () => {
+        created = new f.Window('Home', false, false);
+        created.get_gtk_application_id = () => 'org.gnome.Nautilus';
+        created.workspace = f.workspaces[0];
+        created.maximized = 3;
+        f.windowManager.emit('map', {meta_window: created});
+        return created;
+    });
+    f.files.emit('menu-state-changed', true);
+    assert.equal(menu.item.label.text, 'New Window Here');
+    menu.item.activate();
+    await Promise.all([...f.dock._requests].map(request => request.promise));
+    assert.equal(created.workspace, f.workspaces[1]);
+    assert.equal(created.maximized, 0);
+    assert.equal(f.display.focus_window, created);
+    assert.equal(menu.native(), 0, 'the native launch must not also create a second browser');
+    assert.equal(f.dock._requests.size, 0);
+    f.dock.disable();
+    assert.equal(menu.item.label.text, 'New Window');
+    assert.equal(menu.item.activate, menu.original);
+});
+
+test('New Window Here supports the generic menu entry and serializes repeated requests', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    const menu = filesMenu(f, false);
+    const created = [];
+    f.setOpenWindow(async () => {
+        const window = new f.Window('Home', false, false);
+        window.get_gtk_application_id = () => 'org.gnome.Nautilus';
+        window.maximized = 3;
+        created.push(window);
+        f.windowManager.emit('map', {meta_window: window});
+        return window;
+    });
+    f.files.emit('menu-state-changed', true);
+    menu.item.activate();
+    f.manager.active = f.workspaces[2];
+    menu.item.activate();
+    await Promise.all([...f.dock._requests].map(request => request.promise));
+    assert.equal(created.length, 2);
+    assert.equal(created[0].workspace, f.workspaces[1]);
+    assert.equal(created[1].workspace, f.workspaces[2]);
+    assert.equal(created.every(window => window.maximized === 0), true);
+    f.dock.disable();
+});
+
+test('disable cancels pending Here placement, restores its menu, and leaves the browser open', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    const menu = filesMenu(f);
+    let complete;
+    const pending = new Promise(resolve => { complete = resolve; });
+    f.setOpenWindow(() => pending);
+    f.files.emit('menu-state-changed', true);
+    menu.item.activate();
+    const request = [...f.dock._requests][0];
+    const browser = new f.Window('Home', false, false);
+    browser.workspace = f.workspaces[0];
+    f.dock.disable();
+    complete(browser);
+    await request.promise;
+    assert.equal(request.cancellable.is_cancelled(), true);
+    assert.equal(browser.workspace, f.workspaces[0]);
+    assert.equal(f.display.focus_window, undefined);
+    assert.equal(menu.item.activate, menu.original);
+    assert.equal(menu.item.label.text, 'New Window');
+    assert.equal(f.actors.some(actor => actor.get_meta_window() === browser), true);
+    assert.equal(f.dock._requests.size, 0);
+});
+
+test('a failed Here launch reports the operation without moving another window', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    f.setOpenWindow(async () => { throw new Error('Files is unavailable'); });
+    await f.dock._openHere();
+    assert.deepEqual(f.notifications, [['Cannot open Files here', 'Files is unavailable']]);
+    assert.equal(f.manager.active, f.workspaces[1]);
+    assert.equal(f.dock._requests.size, 0);
+    f.dock.disable();
+});
+
+test('cancelling a Here map wait releases its signals and timeout', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    const window = new f.Window('Home', false, false);
+    const request = {cancellable: new Cancellable()};
+    const before = f.windowManager.signals.size;
+    const waiting = f.dock._waitForMap(window, request);
+    request.cancellable.cancel();
+    request.cancelWait();
+    await assert.rejects(waiting, /cancelled/);
+    assert.equal(f.windowManager.signals.size, before);
+    assert.equal(window.signals.size, 0);
+    assert.equal(f.timers.size, 0);
+    f.dock.disable();
+});
+
+test('a Here map timeout releases its callbacks and reports the failed operation', async () => {
+    const f = await filesDockFixture();
+    f.dock.enable();
+    const window = new f.Window('Home', false, false);
+    f.setOpenWindow(async () => window);
+    const pending = f.dock._openHere();
+    await new Promise(resolve => setImmediate(resolve));
+    f.flush();
+    await pending;
+    assert.equal(f.timers.size, 0);
+    assert.equal(window.signals.size, 0);
+    assert.deepEqual(f.notifications, [['Cannot open Files here', 'Files window did not map within five seconds.']]);
+    f.dock.disable();
+});
 
 test('Files dock focuses authenticated Desktop on workspace 1 even with browser windows open', async () => {
     const f = await filesDockFixture();
@@ -1869,14 +2054,14 @@ test('Files dock removes hooks from replaced icons and restores native-only acti
     const f = await filesDockFixture();
     f.dock.enable();
     f.Main.overview.emit('showing');
-    assert.equal(f.files.signals.size, 3, 'one native handler, one after-hook and one destroy handler');
+    assert.equal(f.files.signals.size, 4, 'native handler, activation hook, destroy and menu handlers');
     f.box.children.shift();
     f.box.emit('child-removed');
     assert.equal(f.files.signals.size, 1);
     const replacement = f.makeIcon('org.gnome.Nautilus.desktop');
     f.box.children.push(replacement);
     f.box.emit('child-added');
-    assert.equal(replacement.signals.size, 3);
+    assert.equal(replacement.signals.size, 4);
     replacement.emit('destroy');
     assert.equal(replacement.signals.size, 1);
     f.dock.disable();

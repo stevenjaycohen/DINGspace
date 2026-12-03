@@ -1,5 +1,48 @@
 # Packaging and integration validation — 2026-12-01
 
+## New Window Here — 2026-12-02
+
+The Files dock menu now says **New Window Here**. It opens a normal Home browser,
+unmaximized, on the workspace selected when the menu action was activated. It
+bypasses the optional first-browser-on-Desktop rule only for that identified
+window. Existing windows retain their state, and ordinary launches retain their
+workspace preferences. The normal Files dock click continues to focus Desktop.
+
+Verified:
+
+- 158/158 JavaScript model tests passed. Added cases cover menu restoration,
+  generic/action-backed menu entries, captured workspaces, repeated requests,
+  unmaximization, failed launches, cancellation, map timeouts and deferred policy
+  callbacks after disable.
+- The native `files-new-window-here` case passed 17/17 checks in
+  `/tmp/deskspace-new-window-here-navigation.json`. It checks the actual menu
+  label/action, current-workspace focus, remembered maximization, both values of
+  keep-files-on-workspace, preservation of the first-browser preference, an
+  existing maximized browser, cancellation and restoration on disable. Workspace
+  change tracing confirms there is no intermediate visit to workspace 1.
+- The same native scenario passed 15/15 checks with two monitors and workspaces
+  on every monitor in `/tmp/deskspace-new-window-here-final.json`, before the two
+  navigation-trace assertions were added.
+- The existing Files identity/dock scenario passed 23/23 checks in
+  `/tmp/deskspace-new-window-here-regression.json`, including other-app activation,
+  middle-click New Window, ordinary Quit/reopen and authenticated Desktop identity.
+
+Native commands used:
+
+```bash
+python3 -B tests/run_gnome_integration.py --case files-new-window-here --report /tmp/deskspace-new-window-here-navigation.json
+python3 -B tests/run_gnome_integration.py --case files-new-window-here --monitors 2 --all-monitor-workspaces --report /tmp/deskspace-new-window-here-final.json
+python3 -B tests/run_gnome_integration.py --case files-identity --report /tmp/deskspace-new-window-here-regression.json
+```
+
+These are private headless sessions. Physical menu/keyboard activation, real
+mixed-scale monitors and simultaneous unrelated Home-window launches remain
+manual checks. Ambiguous new-window identities fail with a diagnostic instead
+of moving an arbitrary browser. The tests did not change live settings.
+After validation, the unified package was installed locally without disabling
+Deskspace. Installed files matched the checkout and Enabled: Yes / State: ACTIVE
+was confirmed. The next Shell session loads the updated modules.
+
 ## Files dock focuses Desktop — 2026-12-02
 
 Reproduced the reported Overview click failure from another occupied workspace:

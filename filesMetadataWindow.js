@@ -17,8 +17,8 @@ const WINDOWS_PATH = `${APPLICATION_PATH}/window`;
  * instance that might reuse the same window path.
  */
 export class FilesMetadataWindow {
-    constructor() {
-        this._cancellable = new Gio.Cancellable();
+    constructor(cancellable = new Gio.Cancellable()) {
+        this._cancellable = cancellable;
         this._owner = null;
         this._path = null;
         this._window = null;
@@ -118,20 +118,22 @@ export class FilesMetadataWindow {
         }
     }
 
-    async _identifyPath(created, desktopUri) {
+    async _identifyPath(created, targetUri, cancellable = null) {
         if (created.length === 1)
             return created[0];
         // A browser can open concurrently when Files restarts. Wait for every
         // new window's folder mapping before deciding which one is our helper.
         const deadline = GLib.get_monotonic_time() + 5000000;
         while (created.length && GLib.get_monotonic_time() < deadline) {
+            if (cancellable?.is_cancelled())
+                throw new Error('Files window request was cancelled.');
             const result = await this._call('/org/freedesktop/FileManager1', 'org.freedesktop.DBus.Properties', 'Get',
-                new GLib.Variant('(ss)', ['org.freedesktop.FileManager1', 'OpenWindowsWithLocations']));
+                new GLib.Variant('(ss)', ['org.freedesktop.FileManager1', 'OpenWindowsWithLocations']), cancellable);
             const locations = result.deep_unpack()[0].deep_unpack();
             if (created.every(path => locations[path]?.length)) {
-                const helpers = created.filter(path => locations[path].length === 1 && locations[path][0] === desktopUri);
-                if (helpers.length === 1)
-                    return helpers[0];
+                const matching = created.filter(path => locations[path].length === 1 && locations[path][0] === targetUri);
+                if (matching.length === 1)
+                    return matching[0];
                 break;
             }
             await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
@@ -139,7 +141,7 @@ export class FilesMetadataWindow {
                 return GLib.SOURCE_REMOVE;
             }));
         }
-        throw new Error('Cannot identify a unique new Desktop folder window; Files windows were left untouched.');
+        throw new Error('Cannot identify a unique new folder window; Files windows were left untouched.');
     }
 
     _waitForWindow() {
@@ -211,4 +213,17 @@ export class FilesMetadataWindow {
         global.window_manager.disconnectObject(this);
         this._close();
     }
+}
+
+/** Reuse the helper's bus-owner/path handshake without enabling a hidden window. */
+export async function openFilesWindow(uri, cancellable) {
+    const request = new FilesMetadataWindow(cancellable);
+    const before = new Set(await request._paths(cancellable));
+    await request._call(APPLICATION_PATH, 'org.gtk.Application', 'Open',
+        new GLib.Variant('(assa{sv})', [[uri], 'new-window', {}]), cancellable);
+    const created = (await request._paths(cancellable)).filter(path => !before.has(path));
+    request._path = await request._identifyPath(created, uri, cancellable);
+    // This is a user-requested browser: disabling cancels placement, but must
+    // leave the browser open rather than applying the hidden helper's cleanup.
+    return request._waitForWindow();
 }

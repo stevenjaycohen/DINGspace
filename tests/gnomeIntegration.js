@@ -328,6 +328,93 @@ export async function run() {
             check('an explicit new off setting overrides the old enabled duration', !settings.get_boolean('desktop-fade-in'));
             return;
         }
+        if (GLib.getenv('DESKSPACE_TEST_CASE') === 'files-new-window-here') {
+            const extension = Main.extensionManager.lookup('deskspace@stevenjaycohen.com').stateObj;
+            const settings = extension.data.settings;
+            const stateSettings = new Gio.Settings({schema_id: 'org.gnome.nautilus.window-state'});
+            const browsers = () => windows().filter(window => window.get_gtk_application_id() === 'org.gnome.Nautilus' && !window.skip_taskbar);
+            Gio.Subprocess.new(['gjs', '-m', GLib.getenv('DESKSPACE_TEST_WINDOW_SCRIPT')], Gio.SubprocessFlags.NONE);
+            const other = await waitFor(() => windows().find(window => window.get_title() === 'Deskspace integration window'));
+            const here = global.workspace_manager.get_workspace_by_index(1);
+            other.change_workspace(here);
+            Main.overview.hide();
+            Main.activateWindow(other);
+            await delay(700);
+            const openMenu = async () => {
+                Main.overview.show();
+                await delay(500);
+                const icon = Main.overview.dash._box.get_children().find(item =>
+                    item.child?._delegate?.app?.get_id() === 'org.gnome.Nautilus.desktop')?.child._delegate;
+                icon.popupMenu();
+                const actions = icon.app.app_info.list_actions();
+                const index = actions.indexOf('new-window');
+                const item = index >= 0 ? icon._menu._actionSection._getMenuItems()[index] : icon._menu._newWindowItem;
+                check('Files menu labels the action New Window Here', item.label.text === 'New Window Here');
+                return item;
+            };
+            let previous = null;
+            for (const keepFiles of [true, false]) {
+                settings.set_boolean('open-files-on-desktop', true);
+                settings.set_boolean('keep-files-on-workspace', keepFiles);
+                stateSettings.set_boolean('maximized', true);
+                Gio.Settings.sync();
+                Main.activateWindow(other);
+                await delay(400);
+                const before = new Set(browsers());
+                const item = await openMenu();
+                const visited = [];
+                let tracking = true;
+                connections.push([global.workspace_manager, global.workspace_manager.connect('active-workspace-changed', () => {
+                    if (tracking)
+                        visited.push(global.workspace_manager.get_active_workspace());
+                })]);
+                item.activate(null);
+                const browser = await waitFor(() => browsers().find(window => !before.has(window)));
+                await waitFor(() => extension.data.filesDockActivation._requests.size === 0);
+                await delay(700);
+                tracking = false;
+                check(`New Window Here stays on the selected workspace with keep-files ${keepFiles}`, browser.get_workspace() === here &&
+                    global.workspace_manager.get_active_workspace() === here && global.display.focus_window === browser);
+                check('Here never visits workspace 1 during browser startup', visited.every(workspace => workspace === here));
+                check(`New Window Here overrides remembered maximization with keep-files ${keepFiles}`,
+                    !browser.maximized_horizontally && !browser.maximized_vertically);
+                check('Here keeps the first-browser preference enabled', settings.get_boolean('open-files-on-desktop'));
+                if (previous)
+                    check('Here leaves an existing maximized browser alone', previous.maximized_horizontally && previous.maximized_vertically);
+                browser.maximize();
+                await delay(700);
+                previous = browser;
+            }
+            settings.set_boolean('open-files-on-desktop', false);
+            Main.activateWindow(other);
+            await delay(400);
+            const item = await openMenu();
+            const dock = extension.data.filesDockActivation;
+            const nativeLabel = dock._menus.get(item).label;
+            const requestType = extension.data.filesMetadataWindow.constructor;
+            const originalCall = requestType.prototype._call;
+            let sent = false;
+            requestType.prototype._call = async function (...args) {
+                const result = await originalCall.apply(this, args);
+                if (args[2] === 'Open') { sent = true; await delay(300); }
+                return result;
+            };
+            const before = new Set(browsers());
+            try {
+                item.activate(null);
+                await waitFor(() => sent);
+                const requests = [...dock._requests];
+                await command(['gnome-extensions', 'disable', 'deskspace@stevenjaycohen.com']);
+                await Promise.all(requests.map(request => request.promise));
+                await waitFor(() => browsers().some(window => !before.has(window)));
+                check('disable cancels Here placement but preserves the requested browser', dock._requests.size === 0 &&
+                    requests.every(request => request.cancellable.is_cancelled()) && browsers().length > before.size);
+                check('disable restores the original Files menu label', item.label.text === nativeLabel);
+            } finally {
+                requestType.prototype._call = originalCall;
+            }
+            return;
+        }
         if (GLib.getenv('DESKSPACE_TEST_CASE') === 'desktop-shortcuts') {
             await delay(800);
             const keyboard = global.stage.get_context().get_backend().get_default_seat()

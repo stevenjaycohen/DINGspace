@@ -44,17 +44,17 @@ Building from source? See [CONTRIBUTING.md](CONTRIBUTING.md#install-from-source)
 
 In Activities Overview, your desktop appears on workspace 1 as a window belonging to **Files**, not as a separate Deskspace application. It shows your desktop background and icons together. Alt-Tab also groups the desktop with any Nautilus browser windows under **Files**.
 
-Selecting **Files** in the dock brings you back to Desktop on workspace 1, even when browser windows are open. Choose **New Window** from Files' menu, or press **Ctrl+N** on Desktop, to open a browser. Closing the last browser window leaves Desktop available under Files.
+Selecting **Files** in the dock brings you back to Desktop on workspace 1, even when browser windows are open. Choose **New Window Here** from Files' dock menu to open an unmaximized browser in your current workspace, alongside the app you're using. **Ctrl+N** on Desktop also opens a browser. Closing the last browser window leaves Desktop available under Files.
 
 If GNOME's Alt-Tab setting shows only windows on the current workspace, the desktop may not appear in the switcher from another workspace. Use Activities Overview or your normal workspace shortcuts to reach workspace 1.
 
 ### Keep Files on your desktop workspace
 
-When you open a **new Files browser window** and no browser windows are already open, Deskspace places it on workspace 1. The desktop window itself doesn't count as an open browser. Deskspace doesn't launch a browser automatically at login.
+When you open a **new Files browser window** and no browser windows are already open, Deskspace normally places it on workspace 1. **New Window Here** always uses your current workspace. The desktop window itself doesn't count as an open browser. Deskspace doesn't launch a visible browser automatically at login.
 
 Maximize a Files browser window, make it fullscreen, or restore it: it stays on its current workspace. You can move a browser window elsewhere if you want, and any browser windows already open stay where you put them.
 
-After you close all browser windows, the next new browser window starts on workspace 1 again. You can turn off this behavior and the separate option that keeps Files windows on their current workspaces.
+You can turn off automatic placement on workspace 1 and the separate option that keeps Files windows on their current workspaces.
 
 ### Use familiar Files shortcuts on Desktop
 
@@ -88,7 +88,7 @@ When you close an application, Deskspace prefers another open application on an 
 
 In NeXTSTEP and OPENSTEP, the **Workspace Manager** brought together the desktop, file management, and application navigation. Its **File Viewer** let you browse folders and open documents, while the **Dock** kept Workspace Manager within easy reach. You didn't have to think of your desktop and file browser as unrelated applications; they belonged to the same working environment.
 
-Deskspace draws on that idea without trying to reproduce NeXT's appearance or replace GNOME. Your desktop is a real, accessible GNOME workspace. GNOME presents the desktop window as part of **Files** in Alt-Tab and Activities Overview, and the Files icon remains in the dock even after you've closed the last browser window. Choose Files to return to Desktop; use **New Window** to browse folders. A new Files browser window starts on the desktop workspace when no other browser windows are open (unless you've turned that option off).
+Deskspace draws on that idea without trying to reproduce NeXT's appearance or replace GNOME. Your desktop is a real, accessible GNOME workspace. GNOME presents the desktop window as part of **Files** in Alt-Tab and Activities Overview, and the Files icon remains in the dock even after you've closed the last browser window. Choose Files to return to Desktop; use **New Window Here** to browse folders where you're working. Other ways of opening Files can place the first browser on the desktop workspace, unless you've turned that option off.
 
 GNOME still controls workspaces and Activities Overview, and Nautilus remains your file browser. Deskspace simply makes the desktop feel like somewhere you can leave, return to, and work from—not a backdrop you have to uncover.
 

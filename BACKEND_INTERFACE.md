@@ -69,10 +69,27 @@ A normal click on Files in the native dash explicitly focuses the authenticated
 primary Desktop window on workspace 1, including when browser windows are open.
 `FilesDockActivation` runs after the icon's default click handler: Shell's generic
 app activation can otherwise select the sticky, inhibited metadata helper on the
-current workspace. Ctrl-click, middle-click, and New Window keep their native
-behavior. The adapter watches GNOME 51's dash delegates, disconnecting its hooks
+current workspace. Ctrl-click and middle-click keep their native behavior.
+The adapter watches GNOME 51's dash delegates, disconnecting its hooks
 when an icon is removed or the extension is disabled. Other application icons
 receive no hooks.
+
+The Files dock menu's New Window action is labeled **New Window Here**. Its
+activation captures the current workspace and opens a normal Home browser through
+Nautilus's GTK application interface. `openFilesWindow()` reuses the helper's bus
+owner and exported-window-path checks without enabling a hidden window. Once the
+identified browser maps, Shell unmaximizes it, places it on the captured workspace
+and focuses it. Existing browser windows keep their state.
+
+The dock controller marks maps that arrive during an explicit request with a
+temporary placement decision. The optional first-browser and maximize policies
+wait for that decision; only the identified Here window bypasses their initial
+placement. Other windows resume their existing policy after identification.
+Repeated Here requests are serialized. GNOME's InjectionManager restores each
+menu item's activation method, and its label is restored on removal or disable.
+Disabling cancels pending lookup/map waits and prevents late placement, while a
+browser already requested by the user remains open. Method, signal and timer
+cleanup are covered by model and native tests.
 
 The bundled `com.stevenjaycohen.deskspace.desktop` remains the backend's descriptor.
 Before launching, the extension copies it exclusively into the

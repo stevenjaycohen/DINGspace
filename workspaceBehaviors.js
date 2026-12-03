@@ -55,12 +55,19 @@ export class FilesWorkspaceBehavior {
                 return;
             const first = this._windows.size === 0;
             this._track(window);
-            if (first) {
+            const placeFirst = () => {
+                if (!first || !this._windows.has(window))
+                    return;
                 window.change_workspace(global.workspace_manager.get_workspace_by_index(0));
                 // Specify the workspace explicitly for secondary-monitor windows,
                 // which may be sticky under GNOME's monitor configuration.
                 Main.activateWindow(window, undefined, 0);
-            }
+            };
+            const pending = window._deskspaceNewWindowHerePending;
+            if (pending)
+                pending.then(here => { if (!here) placeFirst(); });
+            else
+                placeFirst();
         }, this);
     }
 
