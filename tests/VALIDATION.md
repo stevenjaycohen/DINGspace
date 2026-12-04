@@ -1,5 +1,34 @@
 # Flowspace validation — 2026-12-03
 
+## Global Shell popup focus fallback — 2026-12-03
+
+Added the independently switchable `shell-dialog-focus` fallback, enabled by
+default. It repairs missing keyboard focus in the topmost Shell popup dialog,
+preserves existing controls and text entry, and focuses the first usable button
+without activating it. There is no shutdown-specific logic.
+
+Verification performed:
+
+- `node --experimental-vm-modules tests/behaviors.test.cjs`: 32/32 model tests passed.
+  Added cases cover missing/container focus, existing button and input focus,
+  designated inputs, disabled/hidden/unmapped buttons, nested dialogs, unrelated
+  grabs, delayed button creation, lost focus, closure before repair, cleanup and
+  independent preference toggling. Existing behavior assertions remain covered.
+- Strict schema validation, JavaScript syntax checks and ZIP/source matching passed.
+- The new runtime module and four-key schema are included in the ten-file archive;
+  compiled caches, tests and build tools are excluded.
+
+These are model and packaging checks. No native GNOME reproduction of the user's
+Overview-versus-shortcut example was performed, and no claim is made that a Debian
+package-version mismatch caused it. In normal use, check that popup dialogs with
+lost focus receive their first available button, working focus and text input are
+unchanged, and switching the option off removes the fallback.
+
+Installed the rebuilt ZIP and verified all ten installed files against the
+archive, including the new module and schema cache. GNOME reported Enabled: Yes /
+State: ACTIVE; enabled states were unchanged. New runtime code loads in the next
+Shell session. This is an installation check, not a native popup-focus test.
+
 Forked locally from Deskspace commit `7bf3d781`, preserving its Git history.
 The parent Deskspace checkout and installed extension were not modified.
 

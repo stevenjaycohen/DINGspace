@@ -218,10 +218,11 @@ async function behaviorsFixture(activeIndex = 0, primaryOnly = true) {
         'resource:///org/gnome/shell/misc/extensionUtils.js': {ExtensionState: {ACTIVE: 1, ACTIVATING: 8, INACTIVE: 2}},
         './maximizeWorkspace.js': {MaximizeWorkspaceBehavior},
         './windowAttentionBell.js': {WindowAttentionBell: class { enable() {} disable() {} }},
+        './dialogFocus.js': {DialogFocus: class { enable() {} disable() {} }},
     });
     const settings = Object.assign(new Signals(), {
         values: {'maximize-windows-to-workspace': true, 'overview-on-empty-workspace': true,
-            'window-attention-system-bell': false},
+            'window-attention-system-bell': false, 'shell-dialog-focus': true},
         get_boolean(key) { return this.values[key]; },
         set_boolean(key, value) { this.values[key] = value; this.emit(`changed::${key}`, key); },
         get_double(key) { return this.values[key]; },
@@ -585,11 +586,11 @@ test('fullscreen and restore regroup windows without reserving workspace 1', asy
     behavior.disable();
 });
 
-test('three preferences toggle independently and release all resources', async () => {
+test('four preferences toggle independently and release all resources', async () => {
     const f = await behaviorsFixture();
     const controller = new f.WorkspaceBehaviors(f.settings);
     controller.enable();
-    assert.equal(controller._components.length, 3);
+    assert.equal(controller._components.length, 4);
     assert.equal(f.windowManager.signals.size, 6);
     f.settings.set_boolean('maximize-windows-to-workspace', false);
     assert.equal(f.windowManager.signals.size, 0);
@@ -620,11 +621,12 @@ test('standalone extensions take precedence for all three behaviors', async () =
     const f = await behaviorsFixture();
     f.settings.values['window-attention-system-bell'] = true;
     const controller = new f.WorkspaceBehaviors(f.settings);
-    for (const component of controller._components)
+    for (const component of controller._components.filter(component => component.uuid))
         f.Main.extensionManager.extensions.set(component.uuid, {uuid: component.uuid, state: 1});
     controller.enable();
-    assert.ok(controller._components.every(component => !component.running));
-    for (const component of controller._components) {
+    assert.ok(controller._components.filter(component => component.uuid).every(component => !component.running));
+    assert.equal(controller._components[3].running, true);
+    for (const component of controller._components.filter(component => component.uuid)) {
         const extension = {uuid: component.uuid, state: 2};
         f.Main.extensionManager.extensions.set(extension.uuid, extension);
         f.Main.extensionManager.emit('extension-state-changed', extension);
@@ -652,7 +654,7 @@ test('disable during Shell startup removes its deferred activation', async () =>
     assert.equal(f.timers.size, 0);
 });
 
-test('preferences expose exactly the three independent schema switches', async () => {
+test('preferences expose exactly the four independent schema switches', async () => {
     const f = await fixture();
     const rows = [];
     const bound = [];
@@ -666,8 +668,196 @@ test('preferences expose exactly the three independent schema switches', async (
             ExtensionPreferences: class {getSettings() {return settings;}}},
     });
     new Preferences().fillPreferencesWindow(new Container());
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4);
     assert.deepEqual(bound.map(args => args[0]), [
-        'maximize-windows-to-workspace', 'overview-on-empty-workspace', 'window-attention-system-bell']);
+        'maximize-windows-to-workspace', 'overview-on-empty-workspace', 'window-attention-system-bell', 'shell-dialog-focus']);
     assert.ok(bound.every(args => args[2] === 'active'));
+});
+
+async function dialogFixture() {
+    const f = await fixture();
+    class Actor extends Signals {
+        constructor(options = {}) {
+            super();
+            Object.assign(this, {children: [], parent: null, visible: true, mapped: true,
+                reactive: true, can_focus: false, focused: 0, clicked: 0}, options);
+        }
+        add(child) { this.children.push(child); child.parent = this; this.emit('child-added', child); return child; }
+        get_parent() { return this.parent; }
+        get_children() { return [...this.children]; }
+        contains(actor) { return actor === this || this.children.some(child => child.contains(actor)); }
+        grab_key_focus() { this.focused++; f.stage.key_focus = this; f.stage.emit('notify::key-focus'); }
+    }
+    class Button extends Actor { constructor(options = {}) { super({can_focus: true, ...options}); } }
+    class Entry extends Actor { constructor(options = {}) { super({can_focus: true, ...options}); } }
+    class Text extends Actor {}
+    class Dialog extends Actor {
+        constructor() {
+            super();
+            this.state = 1;
+            this.dialogLayout = this.add(new Actor());
+            this.buttonLayout = this.dialogLayout.add(new Actor());
+            this.dialogLayout.initialKeyFocus = this.dialogLayout;
+        }
+    }
+    f.stage.get_key_focus = () => f.stage.key_focus ?? null;
+    f.Main.modalActorFocusStack = [];
+    const {DialogFocus} = await f.load('dialogFocus.js', {
+        'gi://Clutter': {default: {Text}}, 'gi://GLib': {default: f.GLib},
+        'gi://St': {default: {Button, Entry}},
+        'resource:///org/gnome/shell/ui/main.js': f.Main,
+        'resource:///org/gnome/shell/ui/modalDialog.js': {ModalDialog: Dialog, State: {OPENED: 1, OPENING: 2}},
+    });
+    const behavior = new DialogFocus();
+    const dialog = new Dialog();
+    f.Main.modalActorFocusStack.push({actor: dialog});
+    const first = dialog.buttonLayout.add(new Button());
+    const second = dialog.buttonLayout.add(new Button());
+    return {...f, Actor, Button, Entry, Text, Dialog, behavior, dialog, first, second};
+}
+
+test('Shell dialog fallback focuses the first button without activating it', async () => {
+    const f = await dialogFixture();
+    f.stage.key_focus = f.dialog.dialogLayout;
+    f.behavior.enable();
+    f.flush();
+    assert.equal(f.stage.key_focus, f.first);
+    assert.equal(f.first.focused, 1);
+    assert.equal(f.first.clicked, 0);
+    f.flush();
+    assert.equal(f.first.focused, 1, 'the repair does not create a focus loop');
+    f.behavior.disable();
+});
+
+test('a working button focus is left unchanged on keyboard invocation', async () => {
+    const f = await dialogFixture();
+    f.stage.key_focus = f.second;
+    f.behavior.enable();
+    f.flush();
+    assert.equal(f.stage.key_focus, f.second);
+    assert.equal(f.first.focused + f.second.focused, 0);
+    f.behavior.disable();
+});
+
+test('Shell dialog fallback preserves text entry, editable text and selected text', async () => {
+    for (const type of ['entry', 'editable', 'selectable']) {
+        const f = await dialogFixture();
+        const input = f.dialog.dialogLayout.add(type === 'entry' ? new f.Entry() :
+            new f.Text({[type]: true}));
+        f.stage.key_focus = input;
+        f.behavior.enable(); f.flush();
+        assert.equal(f.stage.key_focus, input);
+        assert.equal(f.first.focused, 0);
+        f.behavior.disable();
+    }
+});
+
+test('a dialog with a designated input repairs that input rather than choosing a button', async () => {
+    const f = await dialogFixture();
+    const input = f.dialog.dialogLayout.add(new f.Entry());
+    f.dialog._initialKeyFocus = input;
+    f.behavior.enable(); f.flush();
+    assert.equal(f.stage.key_focus, input);
+    assert.equal(f.first.focused, 0);
+    f.behavior.disable();
+});
+
+test('hidden, unmapped and disabled buttons are skipped', async () => {
+    for (const options of [{visible: false}, {mapped: false}, {reactive: false}, {can_focus: false}]) {
+        const f = await dialogFixture();
+        Object.assign(f.first, options);
+        f.behavior.enable(); f.flush();
+        assert.equal(f.stage.key_focus, f.second);
+        f.behavior.disable();
+    }
+});
+
+test('only the topmost Shell modal dialog can receive repaired focus', async () => {
+    const f = await dialogFixture();
+    const nested = new f.Dialog();
+    const button = nested.buttonLayout.add(new f.Button());
+    f.Main.modalActorFocusStack.push({actor: nested});
+    f.behavior.enable(); f.flush();
+    assert.equal(f.stage.key_focus, button);
+    assert.equal(f.first.focused, 0);
+    f.behavior.disable();
+});
+
+test('the fallback leaves non-dialog Shell grabs and application focus untouched', async () => {
+    const f = await dialogFixture();
+    const menu = new f.Actor();
+    f.Main.modalActorFocusStack.push({actor: menu});
+    const input = new f.Entry();
+    f.stage.key_focus = input;
+    f.behavior.enable(); f.flush();
+    assert.equal(f.stage.key_focus, input);
+    assert.equal(f.first.focused, 0);
+    f.behavior.disable();
+});
+
+test('buttons added after an asynchronous dialog load receive focus', async () => {
+    const f = await dialogFixture();
+    f.dialog.buttonLayout.children = [];
+    f.behavior.enable(); f.flush();
+    assert.equal(f.stage.key_focus, undefined);
+    f.dialog.buttonLayout.add(f.first);
+    f.flush();
+    assert.equal(f.stage.key_focus, f.first);
+    f.behavior.disable();
+});
+
+test('focus lost after a popup opens is repaired on the next idle', async () => {
+    const f = await dialogFixture();
+    f.stage.key_focus = f.first;
+    f.behavior.enable(); f.flush();
+    f.stage.key_focus = f.dialog;
+    f.stage.emit('notify::key-focus'); f.flush();
+    assert.equal(f.stage.key_focus, f.first);
+    f.behavior.disable();
+});
+
+test('closing a dialog before its queued repair prevents late focus changes', async () => {
+    const f = await dialogFixture();
+    f.behavior.enable();
+    f.dialog.state = 3;
+    f.Main.modalActorFocusStack.pop();
+    f.flush();
+    assert.equal(f.first.focused, 0);
+    assert.equal(f.dialog.buttonLayout.signals.size, 0);
+    f.behavior.disable();
+});
+
+test('disabling dialog focus cancels pending work and removes its handlers', async () => {
+    const f = await dialogFixture();
+    f.behavior.enable(); f.flush();
+    f.stage.key_focus = f.dialog;
+    f.stage.emit('notify::key-focus');
+    f.behavior.disable(); f.flush();
+    assert.equal(f.stage.key_focus, f.dialog);
+    assert.equal(f.stage.signals.size, 0);
+    assert.equal(f.Main.layoutManager.signals.size, 0);
+    assert.equal(f.dialog.buttonLayout.signals.size, 0);
+    assert.equal(f.timers.size, 0);
+});
+
+test('popup-focus preference switches independently without restarting other behaviors', async () => {
+    const f = await behaviorsFixture();
+    const controller = new f.WorkspaceBehaviors(f.settings);
+    const component = controller._components.find(item => item.key === 'shell-dialog-focus');
+    let enabled = 0;
+    let disabled = 0;
+    component.behavior = {enable() { enabled++; }, disable() { disabled++; }};
+    controller.enable();
+    assert.equal(enabled, 1);
+    const others = controller._components.filter(item => item !== component).map(item => item.running);
+    f.settings.set_boolean('shell-dialog-focus', false);
+    assert.equal(component.running, false);
+    assert.equal(disabled, 1);
+    assert.deepEqual(controller._components.filter(item => item !== component).map(item => item.running), others);
+    f.settings.set_boolean('shell-dialog-focus', true);
+    assert.equal(component.running, true);
+    assert.equal(enabled, 2);
+    controller.disable();
+    assert.equal(disabled, 2);
+    assert.equal(f.settings.signals.size, 0);
 });

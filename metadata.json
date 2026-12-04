@@ -1,6 +1,6 @@
 {
     "name": "Flowspace",
-    "description": "Smoother workflows: separate maximized apps, show Overview on empty workspaces, and use a bell for window attention.",
+    "description": "Less friction. More flow. Still GNOME. Separate maximized apps, show Overview on empty workspaces, use a bell for window attention, and restore keyboard focus in Shell dialogs.",
     "uuid": "flowspace@stevenjaycohen.com",
     "shell-version": [
         "51"

@@ -16,5 +16,10 @@
       <summary>Use system bell for “Window is ready” alerts</summary>
       <description>Play the system bell instead of showing a banner. Keep the notification in the notification list.</description>
     </key>
+    <key name="shell-dialog-focus" type="b">
+      <default>true</default>
+      <summary>Restore keyboard focus in Shell popups</summary>
+      <description>Focus the first available button when a Shell dialog has no usable keyboard focus. Preserve existing input focus and do not activate buttons.</description>
+    </key>
   </schema>
 </schemalist>

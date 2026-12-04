@@ -8,7 +8,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 FILES = ['metadata.json', 'extension.js', 'prefs.js', 'workspaceBehaviors.js',
-         'maximizeWorkspace.js', 'windowAttentionBell.js',
+         'maximizeWorkspace.js', 'windowAttentionBell.js', 'dialogFocus.js',
          'schemas/org.gnome.shell.extensions.flowspace.gschema.xml', 'README.md', 'COPYING']
 
 

@@ -2,11 +2,11 @@
 
 **Less friction. More flow. Still GNOME.**
 
-GNOME already gives you windows, workspaces, Activities Overview, and notifications. Flowspace keeps that familiar desktop and makes three small adjustments to help you stay with what you're doing, move naturally to what comes next, and notice when something needs your attention.
+GNOME already gives you windows, workspaces, Activities Overview, and notifications. Flowspace keeps that familiar desktop and makes four small adjustments to help you stay with what you're doing, move naturally to what comes next, and notice when something needs your attention.
 
-No new desktop to learn. No extra navigation interface. Just three optional changes to the GNOME workflow you already use.
+No new desktop to learn. No extra navigation interface. Just four optional changes to the GNOME workflow you already use.
 
-## Three ways to keep your flow
+## Four ways to keep your flow
 
 ### Make room to focus
 
@@ -25,6 +25,12 @@ Flowspace doesn't choose your next task for you; it brings up GNOME's own way of
 A **“Window is ready”** banner can pull your eyes away from what you're doing. Flowspace can use the **system bell** instead: you hear that something needs attention, but no banner interrupts your view.
 
 The notification stays in GNOME's notification list, so you can return to it when you're ready. If the system bell or the application's notification sounds are disabled, the normal banner remains.
+
+### Keep your hands on the keyboard
+
+If a GNOME Shell popup dialog opens without usable keyboard focus, Flowspace focuses its first enabled, visible button. Existing button and text-entry focus is left alone. The fallback never presses a button for you.
+
+Turn **Restore keyboard focus in Shell popups** on or off in preferences.
 
 ## Install Flowspace
 
@@ -45,15 +51,18 @@ That's it. There's nothing to compile, and you don't need to install the individ
 
 ## Make it yours
 
-![Flowspace preferences with three independent switches](docs/preferences.png)
+![Flowspace preferences showing the original three switches](docs/preferences.png)
 
-Open **Flowspace's preferences** in the Extensions app. All three options are enabled by default and can be switched off independently.
+The popup-focus fallback adds a fourth switch below these options.
+
+Open **Flowspace's preferences** in the Extensions app. All four options are enabled by default and can be switched off independently.
 
 | Setting | Effect |
 | --- | --- |
 | **Move maximized and fullscreen windows to workspaces** | Separate a window when you maximize it; regroup it when you restore it. |
 | **Show Overview on empty workspaces** | Show GNOME's Activities Overview when a workspace becomes empty. |
 | **Use system bell for “Window is ready” alerts** | Hear the attention cue instead of seeing a banner, while keeping the notification. |
+| **Restore keyboard focus in Shell popups** | Focus the first available button if a popup has no usable keyboard focus. |
 
 Flowspace also avoids doubling up: if a corresponding standalone extension is active, it lets that extension handle the same behavior.
 

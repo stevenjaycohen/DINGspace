@@ -6,6 +6,7 @@ import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js
 
 import {MaximizeWorkspaceBehavior} from './maximizeWorkspace.js';
 import {WindowAttentionBell} from './windowAttentionBell.js';
+import {DialogFocus} from './dialogFocus.js';
 
 // Independent implementation of the behavior provided by fthx's
 // Overview on empty workspace (installed version 2).
@@ -85,6 +86,11 @@ export class WorkspaceBehaviors {
                 key: 'window-attention-system-bell',
                 uuid: 'windowIsReady_Remover@nunofarruca@gmail.com',
                 behavior: new WindowAttentionBell(),
+                running: false,
+            },
+            {
+                key: 'shell-dialog-focus',
+                behavior: new DialogFocus(),
                 running: false,
             },
         ];
